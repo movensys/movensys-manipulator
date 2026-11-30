@@ -75,6 +75,8 @@ curobo:
     warmup_frames: 15
     # Forget remembered depth behind robot-masked pixels once the ray reaches past it
     memory_margin: 0.03
+    mask_max_stamp_diff_s: 0.02    # skip depth frames with no joint state this close (stale mask = arm ghost voxels); <= 0 disables
+    mask_history_s: 0.1            # also mask the arm poses of the last 0.1 s (rendered arm lags joints; 0 = off)
     depth_scale_16u: 0.001
 
     # RViz

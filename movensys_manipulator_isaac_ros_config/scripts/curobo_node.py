@@ -25,7 +25,8 @@ from movensys_manipulator_isaac_ros_config.srv import PlanningCommand
 import numpy as np
 import rclpy
 from rclpy.action import ActionServer, CancelResponse
-from rclpy.executors import SingleThreadedExecutor
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.executors import MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image, JointState as JointStateMsg
@@ -209,6 +210,14 @@ class Curobo(Node):
         self.base_exclude = list(p('base_exclude', [0.0] * 6).value)
         self.warmup_frames = int(p('warmup_frames', 15).value)
         self.memory_margin = float(p('memory_margin', 0.03).value)
+        # Max |joint_state stamp - depth stamp| for the robot mask. A mask from a stale arm pose
+        # leaves the moving arm in the map as obstacle voxels, so such frames are skipped
+        # (<= 0 disables the check, e.g. for a camera stamped on a different clock).
+        self.mask_max_dt = float(p('mask_max_stamp_diff_s', 0.02).value)
+        # The rendered depth shows the arm 1-3 frames behind its joint state, and the collision
+        # spheres fit some links loosely, so a moving arm's edge lands just outside a mask built
+        # from one pose. Mask the union of the poses over the last mask_history_s (3 poses).
+        self.mask_history = max(float(p('mask_history_s', 0.1).value), 0.0)
         self.depth_scale = float(p('depth_scale_16u', 0.001).value)
         self.marker_period_s = float(p('marker_period_s', 0.5).value)
 
@@ -298,10 +307,17 @@ class Curobo(Node):
         self.action_node = rclpy.create_node('curobo_action', use_global_arguments=False)
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
-        self.create_subscription(JointStateMsg, joint_state_topic, self._on_joint_state, 10)
-        self.create_subscription(Image, depth_topic, self._on_depth, qos_profile_sensor_data)
+        # Sensor callbacks get their own group (main() runs a MultiThreadedExecutor). In the
+        # default group they wait behind the MPC/map/UI timers and are taken one message per
+        # executor pass, so under load the integrated depth frame and the newest joint state
+        # fall several frames apart and the robot mask is built from an old arm pose.
+        sensor_group = MutuallyExclusiveCallbackGroup()
+        self.create_subscription(JointStateMsg, joint_state_topic, self._on_joint_state, 10,
+                                 callback_group=sensor_group)
+        self.create_subscription(Image, depth_topic, self._on_depth, qos_profile_sensor_data,
+                                 callback_group=sensor_group)
         self.create_subscription(CameraInfo, camera_info_topic, self._on_info,
-                                 qos_profile_sensor_data)
+                                 qos_profile_sensor_data, callback_group=sensor_group)
         self.pub = self.create_publisher(JointTrajectory, self.output_topic, 10)
         self.marker_pub = self.create_publisher(Marker, obstacles_topic, 1)
         self.goal_js_pub = self.create_publisher(JointStateMsg, goal_js_topic, 1)
@@ -372,11 +388,14 @@ class Curobo(Node):
         self.js_full = (list(msg.name), list(msg.position))
         self.js_hist.append((msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9, self.js))
 
-    def _js_at(self, stamp):
-        t = stamp.sec + stamp.nanosec * 1e-9
-        if t <= 0.0 or not self.js_hist:
-            return self.js
-        return min(self.js_hist, key=lambda h: abs(h[0] - t))[1]
+    def _js_at(self, stamp, offset=0.0):
+        """Joint state closest to stamp - offset (s), and the |stamp difference| (s)."""
+        t = stamp.sec + stamp.nanosec * 1e-9 - offset
+        hist = list(self.js_hist)  # appended from the sensor callback thread
+        if t <= 0.0 or not hist:
+            return self.js, (0.0 if t <= 0.0 else float('inf'))
+        ts, q = min(hist, key=lambda h: abs(h[0] - t))
+        return q, abs(ts - t)
 
     def _on_depth(self, msg):
         self.depth_msg = msg
@@ -478,23 +497,46 @@ class Curobo(Node):
     def _integrate(self):
         if self.depth_seq == self.integrated_seq:
             return
-        self.integrated_seq = self.depth_seq
+        depth_msg, depth_seq = self.depth_msg, self.depth_seq
+        q, dt = self._js_at(depth_msg.header.stamp)
+        if self.mask_max_dt > 0.0 and (q is None or dt > self.mask_max_dt):
+            t = depth_msg.header.stamp.sec + depth_msg.header.stamp.nanosec * 1e-9
+            newest = self.js_hist[-1][0] if self.js_hist else -float('inf')
+            if newest < t and t - newest < 0.5:
+                return  # its joint state has not arrived yet: retry this frame next cycle
+            self.integrated_seq = depth_seq
+            self.get_logger().warn(
+                f'Skipping depth frame: nearest joint state is {dt * 1000:.0f} ms from it '
+                f'(mask_max_stamp_diff_s {self.mask_max_dt})', throttle_duration_sec=2.0)
+            return
+        self.integrated_seq = depth_seq
         pose_list = self._lookup(self.cam['frame'])
-        depth = self._depth_tensor(self.depth_msg) if pose_list is not None else None
+        depth = self._depth_tensor(depth_msg) if pose_list is not None else None
         if depth is None:
             return
         pose = self.cu['Pose'].from_list(pose_list)
         obs = self.cu['CameraObservation']
         _, world = self.segmenter.get_robot_mask_from_active_js(
-            obs(depth_image=depth.clone(), pose=pose),
-            self._joint_state(self._js_at(self.depth_msg.header.stamp)))
+            obs(depth_image=depth.clone(), pose=pose), self._joint_state(q))
+        if self.mask_history > 0.0:
+            for off in (0.5 * self.mask_history, self.mask_history):
+                q_old, dt_old = self._js_at(depth_msg.header.stamp, off)
+                if q_old is None or dt_old > max(self.mask_max_dt, 0.05):
+                    continue
+                _, w_old = self.segmenter.get_robot_mask_from_active_js(
+                    obs(depth_image=depth.clone(), pose=pose), self._joint_state(q_old))
+                world = self.torch.where(w_old > 0, world, self.torch.zeros_like(world))
         seen = world > 0
         self.memory = self.torch.where(seen, world, self.memory)
         # Memory fills robot-masked pixels with the last surface seen there, which is only valid
         # while the robot is in front of it. If the ray now reaches the robot (e.g. the base)
         # beyond the remembered depth, that surface has moved away: forget it, or it is
         # re-integrated every frame and the vacated space never clears.
-        stale = ~seen & (depth > self.memory + self.memory_margin)
+        # A remembered depth within memory_margin of the robot's own depth is the robot itself:
+        # the rendered arm lags its joint state by a frame or two, so arm edge pixels slip past
+        # the mask, get remembered, and would be re-integrated as obstacles while the arm covers
+        # them. Keep only surfaces clearly behind the robot.
+        stale = ~seen & (depth > 0) & ~(self.memory > depth + self.memory_margin)
         self.memory = self.torch.where(stale, self.torch.zeros_like(self.memory), self.memory)
         world = self.torch.where((depth > 0) & ~seen, self.memory, world)
         filtered, _ = self.filter(world.contiguous())
@@ -1332,13 +1374,18 @@ def main(args=None):
     action_executor = SingleThreadedExecutor()
     action_executor.add_node(node.action_node)
     threading.Thread(target=action_executor.spin, daemon=True).start()
+    # Sensor callbacks (own group) and TF run beside the MPC/map/UI timers, which stay
+    # serialized in the node's default mutually exclusive group.
+    executor = MultiThreadedExecutor(num_threads=3)
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:
         node.replan_pool.shutdown(wait=False, cancel_futures=True)
         action_executor.shutdown()
+        executor.shutdown()
         node.action_node.destroy_node()
         node.destroy_node()
         if rclpy.ok():
