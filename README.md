@@ -3,8 +3,8 @@
 ROS 2 packages, Docker compose configs, and end-to-end examples for driving
 [Dobot CR3A/CR5A](https://www.movensys.com/) manipulators with the
 [WMX R2](https://github.com/movensys/wmx-r2) motion control stack,
-MoveIt 2 / NVIDIA Isaac cuMotion planning, and perception via Nvblox, YOLO,
-and AprilTag.
+MoveIt 2 / NVIDIA Isaac cuMotion / cuRoboV2 planning, and perception via
+Nvblox, YOLO, and AprilTag.
 
 ## Overview
 
@@ -19,7 +19,8 @@ supports three execution modes for every example:
 
 The included examples cover trajectory planning (MoveIt 2 OMPL or Isaac
 cuMotion), AprilTag-driven pick-and-place, Nvblox obstacle avoidance, YOLO
-object detection, and AprilTag with Nvblox combined.
+object detection, AprilTag with Nvblox combined, and cuRoboV2 MPC obstacle
+avoidance that replans around obstacles seen by the camera while the arm moves.
 
 ## Repository Layout
 
@@ -27,7 +28,7 @@ object detection, and AprilTag with Nvblox combined.
 .
 ├── movensys_manipulator_description/      # URDF, meshes, Gazebo & RViz launch
 ├── movensys_manipulator_moveit_config/    # MoveIt 2 config, sim bridge, services
-├── movensys_manipulator_isaac_ros_config/ # Isaac cuMotion + Isaac ROS launch
+├── movensys_manipulator_isaac_ros_config/ # Isaac cuMotion, cuRoboV2 node + Isaac ROS launch
 ├── movensys_manipulator_perception/       # Camera bring-up, YOLO, AprilTag detectors
 ├── docker/                                # Compose stacks and Dockerfiles
 ├── doc/                                   # Step-by-step example walkthroughs
@@ -40,19 +41,29 @@ object detection, and AprilTag with Nvblox combined.
 |---------|-------------|
 | `movensys_manipulator_description`      | URDF/xacro, meshes, and RViz/Gazebo bring-up for the Dobot CR3A/CR5A arms |
 | `movensys_manipulator_moveit_config`    | MoveIt 2 configuration, the `moveit2_api` service node (`/wmx/moveit2/*`), the simulator bridge, and the demo launches (trajectory, AprilTag pick-and-place, obstacle avoidance, YOLO, coverage pose, Quest VR teleop) |
-| `movensys_manipulator_isaac_ros_config` | NVIDIA Isaac ROS launches — Isaac cuMotion planning plus Isaac AprilTag and Nvblox perception bridges |
+| `movensys_manipulator_isaac_ros_config` | NVIDIA Isaac ROS launches — Isaac cuMotion planning plus Isaac AprilTag and Nvblox perception bridges — and the cuRoboV2 end-effector controller (`curobo_node.py`, `MoveEef` action, `/curobo/command` service, RViz cuRobo panel, EEF client) |
 | `movensys_manipulator_perception`       | Perception nodes: AprilTag detection and YOLO OBB cube/dice detectors, with camera bring-up |
 
-Planned trajectories execute on the servos through the
-[WMX R2](https://github.com/movensys/wmx-r2) `joint_trajectory_controller`
-over EtherCAT; see that repository for the underlying motion-control nodes.
+Motion executes on the servos over EtherCAT through
+[WMX R2](https://github.com/movensys/wmx-r2), one controller per command path:
+
+| Command path | Topic / action | WMX R2 controller |
+|---|---|---|
+| MoveIt 2 planned trajectory | `/movensys_manipulator_arm_controller/follow_joint_trajectory` | `joint_trajectory_controller` |
+| MoveIt Servo stream (teleop) | `/movensys_manipulator_arm_controller/joint_trajectory` | `joint_position_controller` |
+| cuRoboV2 MPC trajectory (replanned at 20 Hz) | `/dynamic_trajectory_controller/joint_trajectory` | `dynamic_trajectory_controller` |
+
+In simulation `sim_bridge` takes all three paths and drives Isaac Sim or Gazebo
+directly. See the WMX R2 repository for the underlying motion-control nodes.
 
 ## Examples
 
 Each example has a dedicated walkthrough under [`doc/`](doc/). The numbered
 prefix selects the scenario; the trailing letter selects the execution mode. The
 numbers match the Isaac Sim scene names in
-[`movensys-simulation`](https://github.com/movensys/movensys-simulation).
+[`movensys-simulation`](https://github.com/movensys/movensys-simulation). The cuRoboV2
+walkthroughs (`7a`-`7c`) are the exception: they reuse the obstacle-avoidance
+scenes `5a`-`5c`.
 
 | #  | Scenario                          | Simulation                                            | HIL                                            | Real                                            |
 |----|-----------------------------------|-------------------------------------------------------|------------------------------------------------|-------------------------------------------------|
@@ -62,7 +73,7 @@ numbers match the Isaac Sim scene names in
 | 6  | AprilTag + Nvblox                 | [6a](doc/6a_apriltag_nvblox_simulation.md)            | [6b](doc/6b_apriltag_nvblox_hil.md)            | [6c](doc/6c_apriltag_nvblox_real.md)            |
 | 7  | VLA application (RoboPoly)        | [1a](https://github.com/movensys/movensys-intelligence/blob/main/movensys_sample/doc/1a_robopoly_simulation.md) | n/a              | [1c](https://github.com/movensys/movensys-intelligence/blob/main/movensys_sample/doc/1c_robopoly_real.md) |
 | 8  | YOLO pick-and-place               | [8a](doc/8a_yolo_simulation.md)                       | [8b](doc/8b_yolo_hil.md)                       | [8c](doc/8c_yolo_real.md)                       |
-| 10 | cuRoboV2 obstacle avoidance       | [10a](doc/10a_curobo_simulation.md)                   | [10b](doc/10b_curobo_hil.md)                   | [10c](doc/10c_curobo_real.md)                   |
+| 7  | cuRoboV2 obstacle avoidance       | [7a](doc/7a_curobo_simulation.md)                     | [7b](doc/7b_curobo_hil.md)                     | [7c](doc/7c_curobo_real.md)                     |
 
 Also provided:
 
@@ -70,7 +81,7 @@ Also provided:
 - Meta Quest VR teleoperation through MoveIt Servo,
   [`doc/quest_servo_teleop.md`](doc/quest_servo_teleop.md)
 - RGB recording and video conversion,
-  [`doc/9_recording.md`](doc/9_recording.md)
+  [`doc/8d_recording.md`](doc/8d_recording.md)
 - Host-setup guides, [`doc/1_setup.md`](doc/1_setup.md) and
   [`doc/2_docker.md`](doc/2_docker.md)
 
