@@ -63,7 +63,7 @@
     <origin rpy="0 0 0" xyz="0 0 0.194"/>
     <parent link="Link0"/>
     <child link="Link1"/>
-    <axis xyz="0 0 1"/>
+    <axis xyz="0 0 -1"/>
     <limit effort="1000" lower="-2.9671" upper="2.9671" velocity="3.0"/>
     <dynamics damping="10.0" friction="1.0"/>
   </joint>
@@ -96,8 +96,8 @@
     <origin rpy="0 0 0" xyz="0.050 0 0.161"/>
     <parent link="Link1"/>
     <child link="Link2"/>
-    <axis xyz="0 -1 0"/>
-    <limit effort="1000" lower="-2.3562" upper="1.3963" velocity="3.0"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="1000" lower="-1.3963" upper="2.3562" velocity="3.0"/>
     <dynamics damping="15.0" friction="1.0"/>
   </joint>
   <gazebo reference="joint2">
@@ -129,8 +129,8 @@
     <origin rpy="0 0 0" xyz="0 0 0.420"/>
     <parent link="Link2"/>
     <child link="Link3"/>
-    <axis xyz="0 -1 0"/>
-    <limit effort="1000" lower="-1.15" upper="3.333" velocity="3.0"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="1000" lower="-3.333" upper="1.15" velocity="3.0"/>
     <dynamics damping="15.0" friction="1.0"/>
   </joint>
   <gazebo reference="joint3">
@@ -162,7 +162,7 @@
     <origin rpy="0 0 0" xyz="0.091 0 0.045"/>
     <parent link="Link3"/>
     <child link="Link4"/>
-    <axis xyz="1 0 0"/>
+    <axis xyz="-1 0 0"/>
     <limit effort="1000" lower="-3.3161" upper="3.3161" velocity="3.0"/>
     <dynamics damping="10.0" friction="1.0"/>
   </joint>
@@ -195,7 +195,7 @@
     <origin rpy="0 0 0" xyz="0.349 0 0"/>
     <parent link="Link4"/>
     <child link="Link5"/>
-    <axis xyz="0 -1 0"/>
+    <axis xyz="0 1 0"/>
     <limit effort="1000" lower="-2.0944" upper="2.0944" velocity="3.0"/>
     <dynamics damping="10.0" friction="1.0"/>
   </joint>
@@ -228,7 +228,7 @@
     <origin rpy="0 0 0" xyz="0.078 0 0"/>
     <parent link="Link5"/>
     <child link="Link6"/>
-    <axis xyz="1 0 0"/>
+    <axis xyz="-1 0 0"/>
     <limit effort="1000" lower="-3.14" upper="3.14" velocity="3.0"/>
     <dynamics damping="5.0" friction="0.5"/>
   </joint>
