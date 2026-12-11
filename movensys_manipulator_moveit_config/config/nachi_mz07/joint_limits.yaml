@@ -2,10 +2,12 @@
 # Specific joint properties can be changed with the keys [max_position, min_position, max_velocity, max_acceleration]
 # Joint limits can be turned off with [has_velocity_limits, has_acceleration_limits]
 
-# As MoveIt! does not support jerk limits, the acceleration limits provided here are the highest values that guarantee
-# that no jerk limits will be violated. More precisely, applying Euler differentiation in the worst case (from min accel
-# to max accel in 1 ms) the acceleration limits are the ones that satisfy
-# max_jerk = (max_acceleration - min_acceleration) / 0.001
+# Jerk is NOT limited for MoveIt trajectories of this robot. The limits below bound only velocity and acceleration,
+# and the acceleration values do not imply any jerk bound. No request/response adapters are configured, so MoveIt
+# uses its default time parameterization, which ignores jerk. The jerk_limits in
+# movensys_manipulator_description/urdf/nachi_mz07/movensys_manipulator.xrdf are read only by Isaac ROS (cuMotion/nvblox),
+# not by MoveIt. If jerk limiting is required, add a jerk-aware time parameterization (e.g. Ruckig) or enforce it
+# in the drive/controller, and document it here.
 
 joint_limits:
   joint1:
