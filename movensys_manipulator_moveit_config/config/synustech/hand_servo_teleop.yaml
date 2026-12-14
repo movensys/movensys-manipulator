@@ -67,23 +67,24 @@
     # Applied to the position delta AND the orientation delta, as one
     # rotation, so translation and rotation can never disagree.
     #
-    # Camera is a RealSense *optical* frame (x right, y down, z forward). The
-    # shipped "z,-x,-y" was the textbook optical->ROS-body map (camera z ->
-    # base +X); on this mount it came out with X and Y swapped: hand toward /
-    # away from the lens drove the arm left / right, and hand left / right
-    # drove it toward / away. Verified live on 2026-09-16 with up/down correct.
-    # "-x,-z,-y" swaps the two horizontal sources, inverts both (the operator
-    # faces the robot across the table) and keeps det = +1:
+    # Camera is a RealSense *optical* frame (x right, y down, z forward). Each
+    # token is the signed camera axis that drives robot X, Y, Z in that order.
     #
-    #     hand right      (+x_cam) -> base -X
-    #     hand from lens  (+z_cam) -> base -Y
+    # The dobot_cr3a rig settled on "-x,-z,-y" (operator facing the robot
+    # across the table). On the synustech rig the operator stands behind the
+    # base, which is the same permutation with X and Y un-inverted; set live
+    # on 2026-11-02 after the copied map moved the arm the wrong way. det
+    # stays +1:
+    #
+    #     hand right      (+x_cam) -> base +X
+    #     hand from lens  (+z_cam) -> base +Y
     #     hand down       (+y_cam) -> base -Z
     #
     # Orientation uses the same rotation, so a hand twist about camera x, y, z
-    # comes out about base -X, -Z, -Y respectively. "x,z,-y" is the same
-    # permutation for an operator standing behind the base. A mirror such as
-    # "-x,z,-y" is rejected by the node.
-    quest_axis_map: "-x,-z,-y"
+    # comes out about base +X, +Z, -Y respectively. A mirror such as
+    # "x,z,y" is rejected by the node: fix a wrong sign by flipping TWO
+    # entries, or by rotating with align_rpy_deg.
+    quest_axis_map: "x,z,-y"
 
     # Extra roll/pitch/yaw [deg] about the robot base axes, applied after the
     # map. This is the whole of the hand-eye calibration: the clutch is purely
