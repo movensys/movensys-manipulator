@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <xacro:macro name="movensys_manipulator_mock_joint" params="name initial_value">
+        <joint name="${name}">
+            <command_interface name="position"/>
+            <state_interface name="position">
+              <param name="initial_value">${initial_value}</param>
+            </state_interface>
+            <state_interface name="velocity"/>
+        </joint>
+    </xacro:macro>
+
+    <xacro:macro name="movensys_manipulator_mock_arm" params="prefix initial_positions">
+        <xacro:movensys_manipulator_mock_joint name="${prefix}joint0" initial_value="${initial_positions[prefix + 'joint0']}"/>
+        <xacro:movensys_manipulator_mock_joint name="${prefix}joint1" initial_value="${initial_positions[prefix + 'joint1']}"/>
+        <xacro:movensys_manipulator_mock_joint name="${prefix}joint2" initial_value="${initial_positions[prefix + 'joint2']}"/>
+        <xacro:movensys_manipulator_mock_joint name="${prefix}joint3" initial_value="${initial_positions[prefix + 'joint3']}"/>
+        <xacro:movensys_manipulator_mock_joint name="${prefix}joint4" initial_value="${initial_positions[prefix + 'joint4']}"/>
+        <xacro:movensys_manipulator_mock_joint name="${prefix}joint5" initial_value="${initial_positions[prefix + 'joint5']}"/>
+    </xacro:macro>
+
+    <xacro:macro name="movensys_manipulator_arm_ros2_control" params="name initial_positions_file">
+        <xacro:property name="initial_positions" value="${xacro.load_yaml(initial_positions_file)['initial_positions']}"/>
+
+        <ros2_control name="${name}" type="system">
+            <hardware>
+                <plugin>mock_components/GenericSystem</plugin>
+            </hardware>
+            <xacro:movensys_manipulator_mock_arm prefix="left_arm_" initial_positions="${initial_positions}"/>
+            <xacro:movensys_manipulator_mock_arm prefix="right_arm_" initial_positions="${initial_positions}"/>
+        </ros2_control>
+    </xacro:macro>
+</robot>

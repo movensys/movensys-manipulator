@@ -2,7 +2,7 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, LogInfo, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
@@ -130,49 +130,63 @@ def launch_setup(context, *args, **kwargs):
         ],
     )
 
-    moveit2_api_launch = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            PathJoinSubstitution([
-                FindPackageShare("movensys_manipulator_moveit_config"),
-                "launch",
-                "moveit2_api.launch.py",
-            ])
-        ),
-        launch_arguments={"use_sim_time": use_sim_time}.items(),
-    )
-
-    servo_yaml = load_yaml(
-        "movensys_manipulator_moveit_config",
-        f"config/{manipulator_model}/servo.yaml",
-    )
-    servo_container = ComposableNodeContainer(
-        name="servo_container",
-        namespace="",
-        package="rclcpp_components",
-        executable="component_container_mt",
-        output="screen",
-        parameters=[{"use_sim_time": use_sim_time}],
-        composable_node_descriptions=[
-            ComposableNode(
-                package="moveit_servo",
-                plugin="moveit_servo::ServoNode",
-                name="servo_node",
-                parameters=[
-                    {"moveit_servo": servo_yaml},
-                    moveit_config.robot_description,
-                    moveit_config.robot_description_semantic,
-                    moveit_config.robot_description_kinematics,
-                    moveit_config.joint_limits,
-                    {"use_sim_time": use_sim_time},
-                ],
-            ),
-        ],
-    )
-
-    return [
+    actions = [
         rviz_node,
         robot_state_publisher,
         run_move_group_node,
-        moveit2_api_launch,
-        servo_container,
     ]
+
+    # moveit2_api and MoveIt Servo each drive a single arm group. A model takes part by
+    # shipping their config file; a model without it (the bi-manual cell) runs without them.
+    config_dir = os.path.join(
+        get_package_share_directory("movensys_manipulator_moveit_config"),
+        "config", manipulator_model)
+
+    if os.path.exists(os.path.join(config_dir, "moveit2_client.yaml")):
+        actions.append(IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                PathJoinSubstitution([
+                    FindPackageShare("movensys_manipulator_moveit_config"),
+                    "launch",
+                    "moveit2_api.launch.py",
+                ])
+            ),
+            launch_arguments={"use_sim_time": use_sim_time}.items(),
+        ))
+    else:
+        actions.append(LogInfo(
+            msg=f"moveit2_api not started: {manipulator_model} has no moveit2_client.yaml"))
+
+    if os.path.exists(os.path.join(config_dir, "servo.yaml")):
+        servo_yaml = load_yaml(
+            "movensys_manipulator_moveit_config",
+            f"config/{manipulator_model}/servo.yaml",
+        )
+        actions.append(ComposableNodeContainer(
+            name="servo_container",
+            namespace="",
+            package="rclcpp_components",
+            executable="component_container_mt",
+            output="screen",
+            parameters=[{"use_sim_time": use_sim_time}],
+            composable_node_descriptions=[
+                ComposableNode(
+                    package="moveit_servo",
+                    plugin="moveit_servo::ServoNode",
+                    name="servo_node",
+                    parameters=[
+                        {"moveit_servo": servo_yaml},
+                        moveit_config.robot_description,
+                        moveit_config.robot_description_semantic,
+                        moveit_config.robot_description_kinematics,
+                        moveit_config.joint_limits,
+                        {"use_sim_time": use_sim_time},
+                    ],
+                ),
+            ],
+        ))
+    else:
+        actions.append(LogInfo(
+            msg=f"MoveIt Servo not started: {manipulator_model} has no servo.yaml"))
+
+    return actions

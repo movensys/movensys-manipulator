@@ -1,0 +1,14 @@
+# Default initial positions for the ros2_control fake system of both arms
+initial_positions:
+  left_arm_joint0: 0.0
+  left_arm_joint1: 0.0
+  left_arm_joint2: 0.0
+  left_arm_joint3: 0.0
+  left_arm_joint4: 0.0
+  left_arm_joint5: 0.0
+  right_arm_joint0: 0.0
+  right_arm_joint1: 0.0
+  right_arm_joint2: 0.0
+  right_arm_joint3: 0.0
+  right_arm_joint4: 0.0
+  right_arm_joint5: 0.0

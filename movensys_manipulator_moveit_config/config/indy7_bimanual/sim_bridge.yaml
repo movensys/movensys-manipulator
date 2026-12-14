@@ -1,0 +1,34 @@
+# One sim_bridge node per arm: sim_bridge.launch.py starts a node for every top-level key.
+# Each serves the FollowJointTrajectory action of its MoveIt controller and commands only its
+# own six joints, by name, on the shared /joint_command topic.
+sim_bridge_left:
+  ros__parameters:
+    joint_names:
+      - left_arm_joint0
+      - left_arm_joint1
+      - left_arm_joint2
+      - left_arm_joint3
+      - left_arm_joint4
+      - left_arm_joint5
+    gazebo_command_topic:   /left_arm_position_controller/commands
+    isaacsim_command_topic: /joint_command
+    joint_states_topic:  /joint_states
+    set_gripper_service: /wmx/left_arm/set_gripper
+    action_name: /left_arm_controller/follow_joint_trajectory
+    servo_command_topic: /left_arm_controller/joint_trajectory
+
+sim_bridge_right:
+  ros__parameters:
+    joint_names:
+      - right_arm_joint0
+      - right_arm_joint1
+      - right_arm_joint2
+      - right_arm_joint3
+      - right_arm_joint4
+      - right_arm_joint5
+    gazebo_command_topic:   /right_arm_position_controller/commands
+    isaacsim_command_topic: /joint_command
+    joint_states_topic:  /joint_states
+    set_gripper_service: /wmx/right_arm/set_gripper
+    action_name: /right_arm_controller/follow_joint_trajectory
+    servo_command_topic: /right_arm_controller/joint_trajectory

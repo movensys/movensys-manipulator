@@ -5,6 +5,7 @@ from launch import LaunchDescription
 from launch.substitutions import Command
 import launch_ros.actions
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 xacro_file = os.path.join(
@@ -30,7 +31,11 @@ rviz_node = launch_ros.actions.Node(
 robot_state_publisher = launch_ros.actions.Node(
     package='robot_state_publisher',
     executable='robot_state_publisher',
-    parameters=[{'robot_description': Command(['xacro ', xacro_file])}],
+    # Declared as a string. Otherwise launch reads the URDF as YAML to guess its type, and
+    # fails on any URDF where a colon is followed by a space, for example in a comment.
+    parameters=[{
+        'robot_description': ParameterValue(Command(['xacro ', xacro_file]), value_type=str),
+    }],
 )
 
 start_joint_gui = Node(

@@ -1,0 +1,105 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!--
+    Static parts of the bi-manual cell, as boxes.
+
+    The dimensions are the bounding boxes of the cell CAD (4264-0000 TOTAL UNIT), measured
+    in the cell frame (origin at the centre of the base on the floor, Z up, the cell facing -Y).
+    The CAD itself is far too detailed to ship as a mesh.
+
+    The macro creates two links.
+      table  frame at the centre of the table top (z = 0.8 m in the cell frame)
+      column  frame equal to the cell frame; carries the two arms
+  -->
+
+  <xacro:macro name="stage_box" params="size xyz rpy:='0 0 0' rgba:='0.9 0.9 0.9 1'">
+    <visual>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+      <geometry>
+        <box size="${size}"/>
+      </geometry>
+      <material name="">
+        <color rgba="${rgba}"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+      <geometry>
+        <box size="${size}"/>
+      </geometry>
+    </collision>
+  </xacro:macro>
+
+  <xacro:macro name="stage" params="parent">
+
+    <joint name="${parent}_to_table" type="fixed">
+      <parent link="${parent}"/>
+      <child link="table"/>
+      <origin xyz="0 0 0.8" rpy="0 0 0"/>
+    </joint>
+
+    <link name="table">
+      <!-- Shown as the 70 mm top (three flush plates, 2.2 x 0.8 m) on the cabinet. -->
+      <visual>
+        <origin xyz="0 0 -0.035" rpy="0 0 0"/>
+        <geometry>
+          <box size="2.2 0.8 0.07"/>
+        </geometry>
+        <material name="">
+          <color rgba="0.9 0.9 0.9 1"/>
+        </material>
+      </visual>
+      <visual>
+        <origin xyz="0 0 -0.435" rpy="0 0 0"/>
+        <geometry>
+          <box size="0.8 0.8 0.73"/>
+        </geometry>
+        <material name="">
+          <color rgba="0.9 0.9 0.9 1"/>
+        </material>
+      </visual>
+      <!-- Collides as one solid block from the floor to the table top, so nothing is planned
+           underneath the side plates, where their legs and braces are. -->
+      <collision>
+        <origin xyz="0 0 -0.4" rpy="0 0 0"/>
+        <geometry>
+          <box size="2.2 0.8 0.8"/>
+        </geometry>
+      </collision>
+      <!-- Emergency-stop boxes standing on the table. -->
+      <xacro:stage_box size="0.07 0.07 0.091" xyz="0.355 0.355 0.0455" rgba="0.95 0.85 0.1 1"/>
+      <xacro:stage_box size="0.07 0.07 0.091" xyz="-0.355 -0.355 0.0455" rgba="0.95 0.85 0.1 1"/>
+    </link>
+
+    <joint name="${parent}_to_column" type="fixed">
+      <parent link="${parent}"/>
+      <child link="column"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="column">
+      <!-- Column, spanning x +-0.125, y 0.175..0.350, z 0.800..1.298. -->
+      <xacro:stage_box size="0.250 0.175 0.498" xyz="0 0.2625 1.049"/>
+      <!-- Gusset ribs either side of the column foot (triangular in the CAD, boxes here). -->
+      <xacro:stage_box size="0.107 0.080 0.266" xyz="0.1405 0.263 0.933"/>
+      <xacro:stage_box size="0.107 0.080 0.266" xyz="-0.1405 0.263 0.933"/>
+      <!--
+        Head, spanning z 1.298..1.503 and y 0.163..0.365. Seen from above it is a trapezoid, 0.232 m wide
+        at the front and 0.4 m at the back, whose two slanted sides are the arm mount faces.
+        It is built from a centre box plus one 90 mm thick box behind each mount face. Each
+        of those is yawed 25 deg so that its outer face lies in the mount plane, i.e. the
+        plane through the arm's mount position that is normal to the arm's link0 Z axis.
+        Being square-ended, each also sticks out 38 mm behind the flat back of the real head.
+        Change these together with the mount poses in movensys_manipulator.xacro.
+      -->
+      <xacro:stage_box size="0.232 0.202 0.205" xyz="0 0.264 1.4005"/>
+      <xacro:stage_box size="0.090 0.223 0.205" xyz="0.122617 0.283028 1.4005"
+                       rpy="0 0 ${radians(-25)}"/>
+      <xacro:stage_box size="0.090 0.223 0.205" xyz="-0.122614 0.283028 1.4005"
+                       rpy="0 0 ${radians(25)}"/>
+    </link>
+
+  </xacro:macro>
+
+</robot>

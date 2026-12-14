@@ -62,17 +62,35 @@ jobs:
           source /opt/ros/${{ matrix.ros_distro }}/setup.bash
           cd ~/movensys_ws
           source install/setup.bash
-          echo '=== launch test: sim_bridge ==='
-          timeout 30s ros2 launch movensys_manipulator_moveit_config sim_bridge.launch.py \
-            use_sim_time:=true \
-            || [ $? -eq 124 ] && echo '  OK: sim_bridge exited after 30s'
+          # A launch that is still running when the 30 s timeout kills it (status 124) is a
+          # pass. Each model is checked explicitly so that an early one cannot fail unnoticed.
+          for model in dobot_cr3a indy7_bimanual; do
+            echo "=== launch test: sim_bridge ($model) ==="
+            status=0
+            env MANIPULATOR_MODEL=$model timeout 30s ros2 launch \
+              movensys_manipulator_moveit_config sim_bridge.launch.py \
+              use_sim_time:=true || status=$?
+            if [ $status -ne 0 ] && [ $status -ne 124 ]; then
+              echo "  FAILED: sim_bridge for $model exited with status $status"
+              exit 1
+            fi
+            echo "  OK: sim_bridge for $model exited after 30s"
+          done
 
       - name: Test moveit launch file
         run: |
           source /opt/ros/${{ matrix.ros_distro }}/setup.bash
           cd ~/movensys_ws
           source install/setup.bash
-          echo '=== launch test: moveit ==='
-          timeout 30s ros2 launch movensys_manipulator_moveit_config moveit.launch.py \
-            use_sim_time:=true \
-            || [ $? -eq 124 ] && echo '  OK: moveit exited after 30s'
+          for model in dobot_cr3a indy7_bimanual; do
+            echo "=== launch test: moveit ($model) ==="
+            status=0
+            env MANIPULATOR_MODEL=$model timeout 30s ros2 launch \
+              movensys_manipulator_moveit_config moveit.launch.py \
+              use_sim_time:=true || status=$?
+            if [ $status -ne 0 ] && [ $status -ne 124 ]; then
+              echo "  FAILED: moveit for $model exited with status $status"
+              exit 1
+            fi
+            echo "  OK: moveit for $model exited after 30s"
+          done

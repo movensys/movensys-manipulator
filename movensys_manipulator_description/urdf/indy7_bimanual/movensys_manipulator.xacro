@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+
+<robot name="movensys_manipulator" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <xacro:include filename="$(find movensys_manipulator_description)/urdf/indy7_bimanual/stage.xacro"/>
+    <xacro:include filename="$(find movensys_manipulator_description)/urdf/indy7_bimanual/indy7_v3.xacro"/>
+
+    <!--
+      Bi-manual cell with two Neuromeka Indy7 v3 arms mounted sideways on a central column.
+
+      world_manipulator is the cell frame, with its origin at the centre of the cell base on
+      the floor and Z up. The cell faces -Y, and the left arm is the one at +X. This is the
+      frame of the Isaac Sim cell asset (isaac-sim-assets/bi-manipulation-support,
+      bimanual_cell.usd), so poses are the same numbers in both.
+    -->
+    <link name="world_manipulator"/>
+
+    <xacro:stage parent="world_manipulator"/>
+
+    <!--
+      Mount poses of each arm's link0, read from the left_arm and right_arm prims of
+      bimanual_cell.usd. Each is 1.4 m above the floor, with link0 Z horizontal and turned
+      25 deg from the X axis towards the front (-Y). The x positions differ by 3 um in the CAD.
+    -->
+    <xacro:indy7_v3 prefix="left_arm_" parent="column">
+        <origin xyz="0.158034 0.2525 1.4" rpy="${-pi/2} 0 ${radians(-115)}"/>
+    </xacro:indy7_v3>
+
+    <xacro:indy7_v3 prefix="right_arm_" parent="column">
+        <origin xyz="-0.158031 0.2525 1.4" rpy="${-pi/2} 0 ${radians(115)}"/>
+    </xacro:indy7_v3>
+
+</robot>
