@@ -52,16 +52,27 @@ AG-160-95.
 
 | File | Triangles | Content |
 |---|---|---|
-| `visual/gripper_body.stl` | 14,492 | Housing and linkage, which stay still |
-| `visual/gripper_finger.stl` | 1,132 | One finger: the block the links end in, and its pad |
+| `visual/gripper_body.stl` | 7,728 | Housing |
+| `visual/gripper_finger.stl` | 1,132 | One finger: the block the bars end in, and its pad |
+| `visual/gripper_inner_link.stl` | 1,144 | Inner of the two parallel bars that carry a finger |
+| `visual/gripper_outer_link.stl` | 682 | Outer of the two parallel bars |
+| `visual/gripper_rocker.stl` | 554 | Bar from the housing to the pin it shares with coupler and push rod |
+| `visual/gripper_coupler.stl` | 588 | Bar from that pin to the finger |
+| `visual/gripper_push_rod.stl` | 414 | Bar from that pin to the nut that the motor moves |
 | `collision/gripper_palm.stl` | 124 | Convex hull of the housing |
-| `collision/gripper_linkage.stl` | 124 | Convex hull of the linkage of one side |
 | `collision/gripper_finger.stl` | 124 | Convex hull of the finger block, without the pad |
+| `collision/gripper_inner_link.stl` | 124 | Convex hull of the inner bar |
+| `collision/gripper_outer_link.stl` | 124 | Convex hull of the outer bar |
+| `collision/gripper_coupler.stl` | 88 | Convex hull of the coupler |
 
 - The source is one mesh of the opened gripper, in millimetres and in the frame of its CAD.
   The files here are in metres and in the frame of the link they belong to.
-- The two sides of the gripper are the same parts turned half a turn, so one finger file and
-  one linkage file serve both.
+- The two sides of the gripper are the same parts turned half a turn, so one file of each
+  part serves both.
+- A bar's file has its origin on the pivot the bar turns about, and the finger's on the pin
+  that joins it to the inner bar.
+- The rocker and the push rod lie within the outline of the other parts and have no
+  collision shape.
 - Each hull is reduced to 64 corners, the most Isaac Sim keeps, so that MoveIt and Isaac Sim
   collide with the same shapes. No corner of the full hull is further than 0.8 mm outside.
 
@@ -73,5 +84,5 @@ With `numpy` and `scipy`, from this directory:
 python3 make_gripper_meshes.py
 ```
 
-The script also prints the numbers `../gripper.xacro` takes from the mesh: frames, pad size
-and inertias. It stops if the source mesh is not the one it was written for.
+The script also prints the numbers `../gripper.xacro` takes from the mesh: pivots, the share
+of the driven joint's angle each bar turns by, pad size, masses and inertias. It stops if the source mesh is not the one it was written for.

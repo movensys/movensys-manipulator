@@ -5,38 +5,55 @@
     Two-finger gripper of the bi-manual cell.
 
     It is the gripper of the Dobot CR3A model (../dobot_cr3a/gripper.xacro) with the same two
-    finger joints, picker_1_joint and picker_2_joint, and these changes.
+    joint names, picker_1_joint and picker_2_joint, and these changes.
       - Every name takes a prefix, so that there can be one gripper per arm.
-      - The fingers are the fingers of the mesh, and they move. The housing mesh no longer
-        contains them. assets/make_gripper_meshes.py splits ../dobot_cr3a/assets/gripper.STL.
-      - The finger joints sit on the gripping faces of the pads and close them completely.
-      - Collision shapes are convex: three hulls for the housing, a box and a hull per finger.
+      - The fingers and the bars that carry them are parts of their own, and they move as the
+        linkage of the gripper moves them. assets/make_gripper_meshes.py splits
+        ../dobot_cr3a/assets/gripper.STL into these parts and prints the numbers used here.
+      - Collision shapes are convex: a hull for the housing, for each finger a box and a hull,
+        and a hull for each bar that reaches outwards.
       - Masses add up to the 1 kg of the gripper, with inertias computed from the shapes.
       - Force and speed limits are those of the gripper, not 1000 N and 3 m/s.
 
     The mesh has the outline of the DH-Robotics AG-160-95: 184.5 mm long, 162.3 mm wide, 95 mm
     between the pads. Weight, force and closing time are from that gripper's data sheet.
 
+    The linkage of one side. All its pivots are parallel to Y.
+      inner_link, outer_link   two parallel bars of 55 mm from the housing to the finger. The
+                               finger keeps its direction and moves on a circle: while it
+                               travels 47.5 mm towards the other finger it also moves up to
+                               16.3 mm away from the housing, 15.7 mm when closed.
+      rocker, coupler          from the housing to the finger by way of a shared pin. They
+                               turn the push of the rod into the swing of the parallel bars.
+      push_rod                 from that pin to a nut in the housing, which the motor moves
+
     Frames
       ${prefix}gripper    origin at the centre of the mounting face, Z along the gripper
                           towards the fingers, X the direction the fingers move in
-      ${prefix}picker_1   the finger at +X. Origin at the centre of its pad's gripping face,
-                          axes parallel to ${prefix}gripper
+      ${prefix}picker_1   the finger at +X. Origin on the pin that joins it to its inner
+                          link, axes parallel to ${prefix}gripper. The centre of its pad's
+                          gripping face is at -0.0075 0 0.0230 in this frame
       ${prefix}picker_2   the finger at -X. The same part turned half a turn about Z
-      ${prefix}grasp      midway between the two gripping faces, axes parallel to
-                          ${prefix}gripper. A held object is centred on this point
+      ${prefix}grasp      where the two gripping faces meet when the gripper is closed, axes
+                          parallel to ${prefix}gripper. The pads of the opened gripper are
+                          15.7 mm nearer the housing. Between pads less than 45 mm apart, an
+                          object is centred within 1.2 mm of this point along Z
 
     Joints
       ${prefix}picker_1_joint
-          travel of each finger towards the other, in metres. 0 is open, with 95 mm between
-          the pads. 0.0475 is closed, with the pads touching.
-      ${prefix}picker_2_joint
-          mimics ${prefix}picker_1_joint, because one motor moves both fingers. A command
-          may name both joints with the same value, as sim_bridge does, or the first alone.
+          angle of the parallel bars of the +X side, in radians. 0 is open, with 95 mm
+          between the pads. 0.9441 is closed, with the pads touching. Between the two the
+          pads are 95 - 110 * (sin(0.7908) - sin(0.7908 - angle)) mm apart.
+      every other joint of the gripper
+          mimics ${prefix}picker_1_joint, because one motor moves the whole linkage. A command
+          needs to name ${prefix}picker_1_joint only. sim_bridge also names
+          ${prefix}picker_2_joint, with the same value.
 
-    Not modelled: the real fingers are carried by a parallel linkage, so the pads also move
-    away from the housing while they close. Here they move on a straight line, and the linkage
-    is part of the housing, fixed as it stands when the gripper is open.
+    Not modelled exactly: rocker, coupler and push rod turn by fixed shares of the angle of
+    the parallel bars, which is all a mimic joint can express. In the real linkage the shares
+    change a little along the way. The pin that joins the three is drawn up to 0.6 mm from
+    the rocker's bore, and the lower end of the push rod up to 0.9 mm beside the nut's path.
+    The nut itself is inside the housing and is not modelled.
 
     Parameters
       prefix   prepended to every link and joint name, e.g. "left_arm_"
@@ -47,63 +64,172 @@
   <xacro:property name="gripper_mesh_dir"
                   value="file://$(find movensys_manipulator_description)/urdf/indy7_bimanual/assets"/>
 
-  <!-- Half of the 95 mm between the pads of the opened gripper: the travel of one finger. -->
-  <xacro:property name="gripper_finger_travel" value="0.0475"/>
-  <!-- Height of the centre of the gripping faces above the mounting face. -->
-  <xacro:property name="gripper_grasp_height" value="0.16754"/>
-  <!-- The highest gripping force that can be set, per finger. -->
-  <xacro:property name="gripper_finger_effort" value="160"/>
-  <!-- One finger covers its travel in the 0.9 s the gripper takes to close. -->
-  <xacro:property name="gripper_finger_velocity" value="0.053"/>
+  <!-- Angle the parallel bars turn through to bring the pads together from 95 mm apart. -->
+  <xacro:property name="gripper_closing_angle" value="0.9441"/>
+  <!-- Height above the mounting face of the centre of the gripping faces, opened and closed. -->
+  <xacro:property name="gripper_pad_height" value="0.16754"/>
+  <xacro:property name="gripper_grasp_height" value="0.18321"/>
+  <!-- The highest gripping force that can be set, 160 N per finger, on the 55 mm of a bar. -->
+  <xacro:property name="gripper_effort" value="8.8"/>
+  <!-- The bars cover their angle in the 0.9 s the gripper takes to close. -->
+  <xacro:property name="gripper_velocity" value="1.049"/>
 
-  <xacro:macro name="gripper_finger" params="name joint parent side mimic:=''">
-    <!-- side is 1 for the finger at +X and -1 for the finger at -X, which is the same part
-         turned half a turn. Both joints then close along -X of their own finger.
-         mimic names the joint this one follows, if any. -->
-    <joint name="${joint}" type="prismatic">
+  <!-- One moving part of the linkage: a link, and the joint it turns about.
+       share is the part of the closing angle the joint turns by, about -Y. A joint with
+       mimic follows the named joint by that share; the one without is the driven joint.
+       *origin is the pivot in the parent link. *shape holds visual, collision and inertial. -->
+  <xacro:macro name="gripper_part" params="name joint parent share mimic:='' *origin **shape">
+    <joint name="${joint}" type="revolute">
       <parent link="${parent}"/>
       <child link="${name}"/>
-      <origin xyz="${side * gripper_finger_travel} 0 ${gripper_grasp_height}"
-              rpy="0 0 ${0 if side == 1 else pi}"/>
-      <axis xyz="-1 0 0"/>
-      <limit effort="${gripper_finger_effort}" lower="0" upper="${gripper_finger_travel}"
-             velocity="${gripper_finger_velocity}"/>
+      <xacro:insert_block name="origin"/>
+      <axis xyz="0 -1 0"/>
+      <limit effort="${gripper_effort}" velocity="${gripper_velocity * max(share, -share)}"
+             lower="${min(0, share * gripper_closing_angle)}"
+             upper="${max(0, share * gripper_closing_angle)}"/>
       <xacro:if value="${mimic != ''}">
-        <mimic joint="${mimic}" multiplier="1" offset="0"/>
+        <mimic joint="${mimic}" multiplier="${share}" offset="0"/>
       </xacro:if>
     </joint>
-
     <link name="${name}">
-      <visual>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="${gripper_mesh_dir}/visual/gripper_finger.stl"/>
-        </geometry>
-        <material name="gripper_grey">
-          <color rgba="0.55 0.56 0.58 1.0"/>
-        </material>
-      </visual>
-      <!-- The pad: 12 mm thick, 21 mm wide and 34 mm long, with its gripping face at x = 0 -->
-      <collision>
-        <origin xyz="0.006 0 0" rpy="0 0 0"/>
-        <geometry>
-          <box size="0.012 0.021 0.034"/>
-        </geometry>
-      </collision>
-      <!-- The block that carries the pad -->
-      <collision>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="${gripper_mesh_dir}/collision/gripper_finger.stl"/>
-        </geometry>
-      </collision>
-      <inertial>
-        <origin xyz="0.01285 0 -0.01366" rpy="0 0 0"/>
-        <mass value="0.05"/>
-        <inertia ixx="1.044e-05" ixy="0" ixz="3.031e-06"
-                 iyy="1.117e-05" iyz="0" izz="5.804e-06"/>
-      </inertial>
+      <xacro:insert_block name="shape"/>
     </link>
+  </xacro:macro>
+
+  <xacro:macro name="gripper_bar_visual" params="mesh">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="${gripper_mesh_dir}/visual/${mesh}.stl"/>
+      </geometry>
+      <material name="gripper_black">
+        <color rgba="0.12 0.12 0.13 1.0"/>
+      </material>
+    </visual>
+  </xacro:macro>
+
+  <xacro:macro name="gripper_hull" params="mesh">
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="${gripper_mesh_dir}/collision/${mesh}.stl"/>
+      </geometry>
+    </collision>
+  </xacro:macro>
+
+  <!-- The linkage and finger of one side. side is 1 for +X and -1 for -X, which is the same
+       parts turned half a turn about Z. drive names the joint that every joint of this side
+       follows; without it, the first joint of this side is the driven one. -->
+  <xacro:macro name="gripper_side" params="name parent side drive:=''">
+    <xacro:property name="yaw" value="${0 if side == 1 else pi}"/>
+    <xacro:property name="leader" value="${drive if drive != '' else name + '_joint'}"/>
+
+    <xacro:gripper_part name="${name}_inner_link" joint="${name}_joint" parent="${parent}"
+                        share="1" mimic="${drive}">
+      <origin xyz="${side * 0.015896} 0 0.105856" rpy="0 0 ${yaw}"/>
+      <shape>
+        <xacro:gripper_bar_visual mesh="gripper_inner_link"/>
+        <xacro:gripper_hull mesh="gripper_inner_link"/>
+        <inertial>
+          <origin xyz="0.01716 0 0.01706" rpy="0 0 0"/>
+          <mass value="0.030"/>
+          <inertia ixx="1.015e-05" ixy="0" ixz="-4.495e-06"
+                   iyy="9.618e-06" iyz="0" izz="1.024e-05"/>
+        </inertial>
+      </shape>
+    </xacro:gripper_part>
+
+    <!-- The finger turns back by what its bars turn, and so keeps its direction. -->
+    <xacro:gripper_part name="${name}" joint="${name}_finger_joint" parent="${name}_inner_link"
+                        share="-1" mimic="${leader}">
+      <origin xyz="0.039100 0 0.038681" rpy="0 0 0"/>
+      <shape>
+        <visual>
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <geometry>
+            <mesh filename="${gripper_mesh_dir}/visual/gripper_finger.stl"/>
+          </geometry>
+          <material name="gripper_grey">
+            <color rgba="0.55 0.56 0.58 1.0"/>
+          </material>
+        </visual>
+        <!-- The pad: 12 mm thick, 21 mm wide and 34 mm long. Its gripping face looks to -X -->
+        <collision>
+          <origin xyz="-0.001496 0 0.023003" rpy="0 0 0"/>
+          <geometry>
+            <box size="0.012 0.021 0.034"/>
+          </geometry>
+        </collision>
+        <!-- The block that carries the pad -->
+        <xacro:gripper_hull mesh="gripper_finger"/>
+        <inertial>
+          <origin xyz="0.00536 0 0.00934" rpy="0 0 0"/>
+          <mass value="0.05"/>
+          <inertia ixx="1.044e-05" ixy="0" ixz="3.031e-06"
+                   iyy="1.117e-05" iyz="0" izz="5.804e-06"/>
+        </inertial>
+      </shape>
+    </xacro:gripper_part>
+
+    <xacro:gripper_part name="${name}_outer_link" joint="${name}_outer_link_joint"
+                        parent="${parent}" share="1" mimic="${leader}">
+      <origin xyz="${side * 0.036570} 0 0.098332" rpy="0 0 ${yaw}"/>
+      <shape>
+        <xacro:gripper_bar_visual mesh="gripper_outer_link"/>
+        <xacro:gripper_hull mesh="gripper_outer_link"/>
+        <inertial>
+          <origin xyz="0.01793 0 0.01774" rpy="0 0 0"/>
+          <mass value="0.018"/>
+          <inertia ixx="2.889e-06" ixy="0" ixz="-2.517e-06"
+                   iyy="5.347e-06" iyz="0" izz="2.943e-06"/>
+        </inertial>
+      </shape>
+    </xacro:gripper_part>
+
+    <xacro:gripper_part name="${name}_rocker" joint="${name}_rocker_joint"
+                        parent="${parent}" share="0.6783" mimic="${leader}">
+      <origin xyz="${side * 0.015896} 0 0.105856" rpy="0 0 ${yaw}"/>
+      <shape>
+        <xacro:gripper_bar_visual mesh="gripper_rocker"/>
+        <inertial>
+          <origin xyz="0.01468 0 -0.01129" rpy="0 0 0"/>
+          <mass value="0.011"/>
+          <inertia ixx="2.229e-06" ixy="0" ixz="8.788e-07"
+                   iyy="2.067e-06" iyz="0" izz="2.703e-06"/>
+        </inertial>
+      </shape>
+    </xacro:gripper_part>
+
+    <!-- The coupler hangs on the finger, which does not turn. -->
+    <xacro:gripper_part name="${name}_coupler" joint="${name}_coupler_joint"
+                        parent="${name}" share="0.9915" mimic="${leader}">
+      <origin xyz="0.011276 0 -0.004104" rpy="0 0 0"/>
+      <shape>
+        <xacro:gripper_bar_visual mesh="gripper_coupler"/>
+        <xacro:gripper_hull mesh="gripper_coupler"/>
+        <inertial>
+          <origin xyz="-0.01072 0 -0.02911" rpy="0 0 0"/>
+          <mass value="0.021"/>
+          <inertia ixx="8.836e-06" ixy="0" ixz="-2.654e-06"
+                   iyy="8.618e-06" iyz="0" izz="2.621e-06"/>
+        </inertial>
+      </shape>
+    </xacro:gripper_part>
+
+    <!-- The push rod hangs on the rocker, so its share is counted from the rocker's. -->
+    <xacro:gripper_part name="${name}_push_rod" joint="${name}_push_rod_joint"
+                        parent="${name}_rocker" share="-1.0496" mimic="${leader}">
+      <origin xyz="0.029365 0 -0.022509" rpy="0 0 0"/>
+      <shape>
+        <xacro:gripper_bar_visual mesh="gripper_push_rod"/>
+        <inertial>
+          <origin xyz="-0.00826 0 -0.01250" rpy="0 0 0"/>
+          <mass value="0.017"/>
+          <inertia ixx="2.664e-06" ixy="0" ixz="-9.743e-07"
+                   iyy="2.631e-06" iyz="0" izz="2.227e-06"/>
+        </inertial>
+      </shape>
+    </xacro:gripper_part>
   </xacro:macro>
 
   <xacro:macro name="gripper" params="prefix parent *origin">
@@ -124,40 +250,20 @@
           <color rgba="0.12 0.12 0.13 1.0"/>
         </material>
       </visual>
-      <!-- Housing, then the linkage of each side as it stands when the gripper is open -->
-      <collision>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="${gripper_mesh_dir}/collision/gripper_palm.stl"/>
-        </geometry>
-      </collision>
-      <collision>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry>
-          <mesh filename="${gripper_mesh_dir}/collision/gripper_linkage.stl"/>
-        </geometry>
-      </collision>
-      <collision>
-        <origin xyz="0 0 0" rpy="0 0 ${pi}"/>
-        <geometry>
-          <mesh filename="${gripper_mesh_dir}/collision/gripper_linkage.stl"/>
-        </geometry>
-      </collision>
-      <!-- The gripper without its two fingers, as a solid of even density -->
+      <xacro:gripper_hull mesh="gripper_palm"/>
+      <!-- The housing, as a solid of even density with what the fingers and bars leave of 1 kg -->
       <inertial>
         <origin xyz="0 -0.0002 0.05652" rpy="0 0 0"/>
-        <mass value="0.9"/>
-        <inertia ixx="1.321e-03" ixy="-3.536e-06" ixz="-2.097e-06"
-                 iyy="1.595e-03" iyz="-3.045e-06" izz="6.342e-04"/>
+        <mass value="0.706"/>
+        <inertia ixx="1.036e-03" ixy="-2.774e-06" ixz="-1.645e-06"
+                 iyy="1.251e-03" iyz="-2.389e-06" izz="4.975e-04"/>
       </inertial>
     </link>
 
-    <xacro:gripper_finger name="${prefix}picker_1" joint="${prefix}picker_1_joint"
-                          parent="${prefix}gripper" side="1"/>
-    <!-- One motor moves both fingers through the linkage, so the second follows the first. -->
-    <xacro:gripper_finger name="${prefix}picker_2" joint="${prefix}picker_2_joint"
-                          parent="${prefix}gripper" side="-1"
-                          mimic="${prefix}picker_1_joint"/>
+    <xacro:gripper_side name="${prefix}picker_1" parent="${prefix}gripper" side="1"/>
+    <!-- One motor moves both sides, so the second follows the first. -->
+    <xacro:gripper_side name="${prefix}picker_2" parent="${prefix}gripper" side="-1"
+                        drive="${prefix}picker_1_joint"/>
 
     <link name="${prefix}grasp"/>
 

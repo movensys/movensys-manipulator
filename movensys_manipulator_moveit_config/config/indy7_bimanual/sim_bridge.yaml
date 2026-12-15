@@ -1,9 +1,10 @@
 # One sim_bridge node per arm: sim_bridge.launch.py starts a node for every top-level key.
 # Each serves the FollowJointTrajectory action of its MoveIt controller and commands only its
-# own six joints and the two finger joints of its gripper, by name, on the shared
+# own six joints and the two driving joints of its gripper, by name, on the shared
 # /joint_command topic. Its set_gripper service closes (true) or opens (false) that gripper.
-# gripper_open and gripper_close are the travel of one finger in metres: 0.0475 brings the
-# pads together, and a gripper that meets an object on the way stops there and holds it.
+# gripper_open and gripper_close are the angle, in radians, of the bars that carry the fingers:
+# 0.9441 brings the pads together, and a gripper that meets an object on the way stops there
+# and holds it.
 sim_bridge_left:
   ros__parameters:
     joint_names:
@@ -17,7 +18,7 @@ sim_bridge_left:
       - left_arm_picker_1_joint
       - left_arm_picker_2_joint
     gripper_open:  0.000
-    gripper_close: 0.0475
+    gripper_close: 0.9441
     gazebo_command_topic:   /left_arm_position_controller/commands
     isaacsim_command_topic: /joint_command
     joint_states_topic:  /joint_states
@@ -38,7 +39,7 @@ sim_bridge_right:
       - right_arm_picker_1_joint
       - right_arm_picker_2_joint
     gripper_open:  0.000
-    gripper_close: 0.0475
+    gripper_close: 0.9441
     gazebo_command_topic:   /right_arm_position_controller/commands
     isaacsim_command_topic: /joint_command
     joint_states_topic:  /joint_states
