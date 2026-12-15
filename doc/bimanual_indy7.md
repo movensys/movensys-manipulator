@@ -1,8 +1,10 @@
 # Bi-manual Indy7 Cell (`indy7_bimanual`)
 
-Two Neuromeka Indy7 v3 arms mounted sideways on a central column above a table.
-MoveIt 2 can plan and execute for the left arm, the right arm, or both arms
-together. Both-arm plans keep the arms clear of each other along the whole motion.
+Two Neuromeka Indy7 v3 arms mounted sideways on a central column above a table,
+each with a two-finger gripper. MoveIt 2 can plan and execute for the left arm,
+the right arm, or both arms together. Both-arm plans keep the arms and their
+grippers clear of each other along the whole motion. The grippers are opened and
+closed with a service call. See [Grippers](#grippers).
 
 This model supports less than the Dobot models. See
 [What is not supported yet](#what-is-not-supported-yet).
@@ -13,16 +15,20 @@ This model supports less than the Dobot models. See
 |-------|------|
 | Model | `MANIPULATOR_MODEL=indy7_bimanual` |
 | Planning groups | `left_arm`, `right_arm`, `both_arms` |
-| Named states (every group) | `zero`, `ready` |
-| Joints | `left_arm_joint0` … `left_arm_joint5`, `right_arm_joint0` … `right_arm_joint5` |
+| Named states (each planning group) | `zero`, `ready` |
+| End effectors | `left_gripper`, `right_gripper` |
+| Arm joints | `left_arm_joint0` … `left_arm_joint5`, `right_arm_joint0` … `right_arm_joint5` |
+| Finger joints | `left_arm_picker_1_joint`, `left_arm_picker_2_joint`, `right_arm_picker_1_joint`, `right_arm_picker_2_joint` |
 | Tool flange frames | `left_arm_tcp`, `right_arm_tcp` |
+| Grasp frames | `left_arm_grasp`, `right_arm_grasp` |
+| Gripper services | `/wmx/left_arm/set_gripper`, `/wmx/right_arm/set_gripper` |
 | Planning frame | `world_manipulator` |
 | Controllers | `/left_arm_controller/follow_joint_trajectory`, `/right_arm_controller/follow_joint_trajectory` |
 
 `world_manipulator` is at the centre of the cell base on the floor, Z up. The
 cell faces −Y and the left arm is the one at +X. The table top is at z = 0.8 m,
-and the `table` frame sits at its centre. `ready` holds each flange 0.25 m above
-the table, pointing straight down.
+and the `table` frame sits at its centre. `ready` holds each gripper straight
+down with its grasp frame 0.25 m above the table.
 
 ## Execution Procedure
 
@@ -37,20 +43,22 @@ mros colcon build --symlink-install
 ```
 
 ### Step 1 (optional): Look at the model
-Opens RViz with a slider for each of the 12 joints. Zoom out to see the arms.
+Opens RViz with a slider for each of the 12 arm joints and one for each gripper.
+Zoom out to see the arms.
 The saved camera view is set for the smaller Dobot arms.
 ```
 mros env MANIPULATOR_MODEL=indy7_bimanual ros2 launch movensys_manipulator_description movensys_manipulator_rviz.launch.py
 ```
 
 ### Step 2: Run the simulator bridge with joint-state loopback
-No simulator is connected to this model yet. `loopback:=true` publishes the
-commanded joint positions as `/joint_states`, so MoveIt can run on its own.
+`loopback:=true` publishes the commanded joint positions as `/joint_states`, so
+MoveIt can run on its own, without a simulator. For the Isaac Sim scenes of this
+cell, see `indy7_bimanual/README.md` in the `movensys-simulation` repository.
 ```
 mros env MANIPULATOR_MODEL=indy7_bimanual ros2 launch movensys_manipulator_moveit_config sim_bridge.launch.py loopback:=true
 ```
 This starts one bridge per arm, `sim_bridge_left` and `sim_bridge_right`.
-Both arms start at `zero`.
+Both arms start at `zero` with their grippers open.
 
 ### Step 3: Launch MoveIt2's OMPL
 ```
@@ -61,19 +69,51 @@ the MotionPlanning panel, choose a planning group, set the goal either by
 picking `ready` under Goal State or by dragging the marker at the flange, then
 press **Plan & Execute**. With `both_arms` there is one marker per arm.
 
+## Grippers
+
+Each bridge opens and closes the gripper of its arm. `true` closes and `false`
+opens. Use `/wmx/right_arm/set_gripper` for the right arm.
+```
+mros ros2 service call /wmx/left_arm/set_gripper std_srvs/srv/SetBool "{data: true}"
+mros ros2 service call /wmx/left_arm/set_gripper std_srvs/srv/SetBool "{data: false}"
+```
+The call returns at once. In Isaac Sim the fingers then take about a second, and a
+closing gripper stops at an object between its pads and holds it. With
+`loopback:=true` the fingers jump to the commanded position.
+
+Call the service when the arm has stopped. The bridge answers a call by telling
+the arm to stay where `/joint_states` reports it at that moment. In Isaac Sim an
+arm was about 10 mrad short of its goal when MoveIt reported a motion as
+finished, and at rest a second later.
+
+- `picker_1_joint` is how far each finger has moved towards the other, in metres.
+  At 0 the gripper is open, with 95 mm between the pads. At 0.0475 it is closed,
+  with the pads touching. `picker_2_joint` mimics it, because one motor moves
+  both fingers.
+- A grasp frame lies midway between the two pads, 167.5 mm beyond the flange
+  face. Its Z axis points along the gripper and its X axis is the direction the
+  fingers move in. A pose goal for an arm can name this frame as its link.
+- MoveIt knows each gripper as the end effector of its arm and plans around it.
+  It does not move the fingers. `left_gripper` and `right_gripper` have the
+  states `open` and `closed`, but there is no controller for the finger joints,
+  so a plan for a gripper cannot be executed.
+- The gripper is a simplified model. See the header of
+  [`gripper.xacro`](../movensys_manipulator_description/urdf/indy7_bimanual/gripper.xacro)
+  for what it leaves out.
+
 ## What is not supported yet
 
-- **Simulators.** There is no Isaac Sim scene with a ROS 2 bridge for this cell
-  yet, and there are no Gazebo files. To connect a simulator, it has to publish
-  all 12 joints on `/joint_states` under the names above and apply the
-  `sensor_msgs/JointState` position commands on `/joint_command` by joint name.
-  Each command message carries the six joints of one arm.
+- **Gazebo.** There are no Gazebo files. The Isaac Sim scenes are in the
+  `movensys-simulation` repository, under `indy7_bimanual`. Any other simulator
+  has to publish all 16 joints on `/joint_states` under the names above and apply
+  the `sensor_msgs/JointState` position commands on `/joint_command` by joint
+  name. Each command message carries the six joints of one arm and the two
+  finger joints of its gripper.
 - **`moveit2_api` and MoveIt Servo.** Both drive a single arm group, so
   `moveit.launch.py` does not start them for this model. This also rules out
   the keyboard, hand and Quest teleoperation and the `/wmx/moveit2/*` services.
 - **The demos** (trajectory test, coverage pose, AprilTag, Nvblox, YOLO) and
   Isaac cuMotion.
-- **Grippers.** Each arm ends at its bare flange.
 - **The real robot.**
 
 ## Where the numbers come from
@@ -83,5 +123,9 @@ press **Plan & Execute**. With `both_arms` there is one marker per arm.
   [`assets/README.md`](../movensys_manipulator_description/urdf/indy7_bimanual/assets/README.md).
 - Arm mount poses and the table and column dimensions: the cell CAD, as built
   into the Isaac Sim cell asset. The table and column are boxes, not CAD meshes.
+- Gripper: the mesh of the Dobot CR3A model's gripper, split into a housing and
+  two fingers. Its outline is that of the DH-Robotics AG-160-95, and weight,
+  force and closing time are from that gripper's data sheet. See
+  [`assets/README.md`](../movensys_manipulator_description/urdf/indy7_bimanual/assets/README.md).
 - Collision pairs that are skipped: generated with MoveIt's `collisions_updater`.
   See the comment in `movensys_manipulator.srdf`.

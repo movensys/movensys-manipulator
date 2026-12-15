@@ -42,3 +42,36 @@ for link, target in targets.items():
     ms.save_current_mesh(f"{dst}/{name}", binary=True, save_face_color=False)
 EOF
 ```
+
+## Gripper meshes
+
+`visual/gripper_*.stl` and `collision/gripper_*.stl` are made from
+`../../dobot_cr3a/assets/gripper.STL`, the gripper mesh of this repository's Dobot CR3A model.
+No source or licence is recorded for that mesh. Its outline is that of the DH-Robotics
+AG-160-95.
+
+| File | Triangles | Content |
+|---|---|---|
+| `visual/gripper_body.stl` | 14,492 | Housing and linkage, which stay still |
+| `visual/gripper_finger.stl` | 1,132 | One finger: the block the links end in, and its pad |
+| `collision/gripper_palm.stl` | 124 | Convex hull of the housing |
+| `collision/gripper_linkage.stl` | 124 | Convex hull of the linkage of one side |
+| `collision/gripper_finger.stl` | 124 | Convex hull of the finger block, without the pad |
+
+- The source is one mesh of the opened gripper, in millimetres and in the frame of its CAD.
+  The files here are in metres and in the frame of the link they belong to.
+- The two sides of the gripper are the same parts turned half a turn, so one finger file and
+  one linkage file serve both.
+- Each hull is reduced to 64 corners, the most Isaac Sim keeps, so that MoveIt and Isaac Sim
+  collide with the same shapes. No corner of the full hull is further than 0.8 mm outside.
+
+## Regenerating the gripper meshes
+
+With `numpy` and `scipy`, from this directory:
+
+```bash
+python3 make_gripper_meshes.py
+```
+
+The script also prints the numbers `../gripper.xacro` takes from the mesh: frames, pad size
+and inertias. It stops if the source mesh is not the one it was written for.

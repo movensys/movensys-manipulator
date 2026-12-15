@@ -5,6 +5,11 @@
 # Velocities are the Indy7 v3 limits from the URDF, rounded down: 150 deg/s for joint0-2 and
 # 180 deg/s for joint3-5. The URDF has no acceleration limits; 5.0 rad/s^2 is the value
 # Neuromeka's own MoveIt configuration (indy_moveit) uses.
+#
+# The finger joints are listed because the Pilz planner wants both limits for every group of
+# the SRDF, the gripper groups included. 0.053 m/s is the limit from the URDF. 1.0 m/s^2 is
+# an assumption: it brings a finger to that speed in about 50 ms. picker_2_joint mimics
+# picker_1_joint and needs no entry.
 
 joint_limits:
   left_arm_joint0:
@@ -67,3 +72,13 @@ joint_limits:
     max_velocity: 3.141
     has_acceleration_limits: true
     max_acceleration: 5.0
+  left_arm_picker_1_joint:
+    has_velocity_limits: true
+    max_velocity: 0.053
+    has_acceleration_limits: true
+    max_acceleration: 1.0
+  right_arm_picker_1_joint:
+    has_velocity_limits: true
+    max_velocity: 0.053
+    has_acceleration_limits: true
+    max_acceleration: 1.0

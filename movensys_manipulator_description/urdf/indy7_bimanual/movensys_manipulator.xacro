@@ -4,6 +4,7 @@
 
     <xacro:include filename="$(find movensys_manipulator_description)/urdf/indy7_bimanual/stage.xacro"/>
     <xacro:include filename="$(find movensys_manipulator_description)/urdf/indy7_bimanual/indy7_v3.xacro"/>
+    <xacro:include filename="$(find movensys_manipulator_description)/urdf/indy7_bimanual/gripper.xacro"/>
 
     <!--
       Bi-manual cell with two Neuromeka Indy7 v3 arms mounted sideways on a central column.
@@ -29,5 +30,19 @@
     <xacro:indy7_v3 prefix="right_arm_" parent="column">
         <origin xyz="-0.158031 0.2525 1.4" rpy="${-pi/2} 0 ${radians(115)}"/>
     </xacro:indy7_v3>
+
+    <!--
+      One gripper per arm, seated on the tool flange with its fingers moving along the flange
+      X axis. The flange face of the link6 mesh, the ring with the 31.5 mm bore that takes the
+      gripper's centring boss, is 62.5 mm along the link6 Z axis. That is 6.8 mm beyond
+      Neuromeka's *_tcp frame, which lies in the face of the housing around the ring.
+    -->
+    <xacro:gripper prefix="left_arm_" parent="left_arm_link6">
+        <origin xyz="0 0 0.0625" rpy="0 0 0"/>
+    </xacro:gripper>
+
+    <xacro:gripper prefix="right_arm_" parent="right_arm_link6">
+        <origin xyz="0 0 0.0625" rpy="0 0 0"/>
+    </xacro:gripper>
 
 </robot>

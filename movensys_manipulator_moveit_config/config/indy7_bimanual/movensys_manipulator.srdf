@@ -15,9 +15,43 @@
     <group name="right_arm"/>
   </group>
 
-  <!-- Group states. "ready" holds each flange 0.25 m above the table, pointing straight down,
-       at (x, y) = (+-0.25, -0.15) m. The arms are mounted as mirror images, so the right-arm
-       angles are the left-arm angles negated. -->
+  <!-- The gripper of each arm, as an end effector on the arm's tool flange. Its second finger
+       joint mimics the first, so a state names picker_1_joint only. The grippers are opened
+       and closed with the set_gripper services of sim_bridge: there is no MoveIt controller
+       for the finger joints, so "open" and "closed" can be shown and planned from but not
+       executed. -->
+  <group name="left_gripper">
+    <link name="left_arm_gripper"/>
+    <link name="left_arm_picker_1"/>
+    <link name="left_arm_picker_2"/>
+    <link name="left_arm_grasp"/>
+  </group>
+  <group name="right_gripper">
+    <link name="right_arm_gripper"/>
+    <link name="right_arm_picker_1"/>
+    <link name="right_arm_picker_2"/>
+    <link name="right_arm_grasp"/>
+  </group>
+  <end_effector name="left_gripper" parent_link="left_arm_tcp" group="left_gripper" parent_group="left_arm"/>
+  <end_effector name="right_gripper" parent_link="right_arm_tcp" group="right_gripper" parent_group="right_arm"/>
+
+  <group_state group="left_gripper" name="open">
+    <joint name="left_arm_picker_1_joint" value="0"/>
+  </group_state>
+  <group_state group="left_gripper" name="closed">
+    <joint name="left_arm_picker_1_joint" value="0.0475"/>
+  </group_state>
+  <group_state group="right_gripper" name="open">
+    <joint name="right_arm_picker_1_joint" value="0"/>
+  </group_state>
+  <group_state group="right_gripper" name="closed">
+    <joint name="right_arm_picker_1_joint" value="0.0475"/>
+  </group_state>
+
+  <!-- Group states of the arms. "ready" holds each gripper straight down with its grasp
+       point, midway between the pads, 0.25 m above the table at (x, y) = (+-0.25, -0.15) m.
+       The fingers then move along X. The arms are mounted as mirror images, so the
+       right-arm angles are the left-arm angles negated. -->
   <group_state group="left_arm" name="zero">
     <joint name="left_arm_joint0" value="0"/>
     <joint name="left_arm_joint1" value="0"/>
@@ -27,12 +61,12 @@
     <joint name="left_arm_joint5" value="0"/>
   </group_state>
   <group_state group="left_arm" name="ready">
-    <joint name="left_arm_joint0" value="0.477"/>
-    <joint name="left_arm_joint1" value="-0.726"/>
-    <joint name="left_arm_joint2" value="-1.665"/>
-    <joint name="left_arm_joint3" value="1.932"/>
-    <joint name="left_arm_joint4" value="-1.252"/>
-    <joint name="left_arm_joint5" value="-1.564"/>
+    <joint name="left_arm_joint0" value="0.149"/>
+    <joint name="left_arm_joint1" value="-0.673"/>
+    <joint name="left_arm_joint2" value="-1.825"/>
+    <joint name="left_arm_joint3" value="1.690"/>
+    <joint name="left_arm_joint4" value="-1.481"/>
+    <joint name="left_arm_joint5" value="0.203"/>
   </group_state>
   <group_state group="right_arm" name="zero">
     <joint name="right_arm_joint0" value="0"/>
@@ -43,12 +77,12 @@
     <joint name="right_arm_joint5" value="0"/>
   </group_state>
   <group_state group="right_arm" name="ready">
-    <joint name="right_arm_joint0" value="-0.477"/>
-    <joint name="right_arm_joint1" value="0.726"/>
-    <joint name="right_arm_joint2" value="1.665"/>
-    <joint name="right_arm_joint3" value="-1.932"/>
-    <joint name="right_arm_joint4" value="1.252"/>
-    <joint name="right_arm_joint5" value="1.564"/>
+    <joint name="right_arm_joint0" value="-0.149"/>
+    <joint name="right_arm_joint1" value="0.673"/>
+    <joint name="right_arm_joint2" value="1.825"/>
+    <joint name="right_arm_joint3" value="-1.690"/>
+    <joint name="right_arm_joint4" value="1.481"/>
+    <joint name="right_arm_joint5" value="-0.203"/>
   </group_state>
   <group_state group="both_arms" name="zero">
     <joint name="left_arm_joint0" value="0"/>
@@ -65,23 +99,25 @@
     <joint name="right_arm_joint5" value="0"/>
   </group_state>
   <group_state group="both_arms" name="ready">
-    <joint name="left_arm_joint0" value="0.477"/>
-    <joint name="left_arm_joint1" value="-0.726"/>
-    <joint name="left_arm_joint2" value="-1.665"/>
-    <joint name="left_arm_joint3" value="1.932"/>
-    <joint name="left_arm_joint4" value="-1.252"/>
-    <joint name="left_arm_joint5" value="-1.564"/>
-    <joint name="right_arm_joint0" value="-0.477"/>
-    <joint name="right_arm_joint1" value="0.726"/>
-    <joint name="right_arm_joint2" value="1.665"/>
-    <joint name="right_arm_joint3" value="-1.932"/>
-    <joint name="right_arm_joint4" value="1.252"/>
-    <joint name="right_arm_joint5" value="1.564"/>
+    <joint name="left_arm_joint0" value="0.149"/>
+    <joint name="left_arm_joint1" value="-0.673"/>
+    <joint name="left_arm_joint2" value="-1.825"/>
+    <joint name="left_arm_joint3" value="1.690"/>
+    <joint name="left_arm_joint4" value="-1.481"/>
+    <joint name="left_arm_joint5" value="0.203"/>
+    <joint name="right_arm_joint0" value="-0.149"/>
+    <joint name="right_arm_joint1" value="0.673"/>
+    <joint name="right_arm_joint2" value="1.825"/>
+    <joint name="right_arm_joint3" value="-1.690"/>
+    <joint name="right_arm_joint4" value="1.481"/>
+    <joint name="right_arm_joint5" value="-0.203"/>
   </group_state>
 
   <!-- Collision pairs that are not checked. Generated with collisions_updater from
        moveit_setup_assistant, using 2,000,000 trials. No pair is always in collision.
-       Every pair of one arm's link2..link6 with the other arm's link2..link6 stays checked.
+       Every pair of one arm's link2..link6 with the other arm's link2..link6 stays checked,
+       and so does every pair of a gripper or finger with the other arm and its gripper,
+       the column, the table and link0..link2 of its own arm.
        left_arm_link2/table and right_arm_link2/table were reported as never colliding but
        are left checked, because the elbow can pass a few centimetres above the
        emergency-stop boxes. -->
@@ -96,12 +132,18 @@
   <disable_collisions link1="left_arm_link3" link2="left_arm_link4" reason="Adjacent"/>
   <disable_collisions link1="left_arm_link4" link2="left_arm_link5" reason="Adjacent"/>
   <disable_collisions link1="left_arm_link5" link2="left_arm_link6" reason="Adjacent"/>
+  <disable_collisions link1="left_arm_link6" link2="left_arm_gripper" reason="Adjacent"/>
+  <disable_collisions link1="left_arm_gripper" link2="left_arm_picker_1" reason="Adjacent"/>
+  <disable_collisions link1="left_arm_gripper" link2="left_arm_picker_2" reason="Adjacent"/>
   <disable_collisions link1="right_arm_link0" link2="right_arm_link1" reason="Adjacent"/>
   <disable_collisions link1="right_arm_link1" link2="right_arm_link2" reason="Adjacent"/>
   <disable_collisions link1="right_arm_link2" link2="right_arm_link3" reason="Adjacent"/>
   <disable_collisions link1="right_arm_link3" link2="right_arm_link4" reason="Adjacent"/>
   <disable_collisions link1="right_arm_link4" link2="right_arm_link5" reason="Adjacent"/>
   <disable_collisions link1="right_arm_link5" link2="right_arm_link6" reason="Adjacent"/>
+  <disable_collisions link1="right_arm_link6" link2="right_arm_gripper" reason="Adjacent"/>
+  <disable_collisions link1="right_arm_gripper" link2="right_arm_picker_1" reason="Adjacent"/>
+  <disable_collisions link1="right_arm_gripper" link2="right_arm_picker_2" reason="Adjacent"/>
 
   <!-- Never in collision in 2,000,000 random configurations -->
   <disable_collisions link1="column" link2="left_arm_link1" reason="Never"/>
@@ -120,11 +162,38 @@
   <disable_collisions link1="left_arm_link3" link2="left_arm_link5" reason="Never"/>
   <disable_collisions link1="left_arm_link3" link2="left_arm_link6" reason="Never"/>
   <disable_collisions link1="left_arm_link4" link2="left_arm_link6" reason="Never"/>
+  <disable_collisions link1="left_arm_link3" link2="left_arm_gripper" reason="Never"/>
+  <disable_collisions link1="left_arm_link3" link2="left_arm_picker_1" reason="Never"/>
+  <disable_collisions link1="left_arm_link3" link2="left_arm_picker_2" reason="Never"/>
+  <disable_collisions link1="left_arm_link4" link2="left_arm_gripper" reason="Never"/>
+  <disable_collisions link1="left_arm_link4" link2="left_arm_picker_1" reason="Never"/>
+  <disable_collisions link1="left_arm_link4" link2="left_arm_picker_2" reason="Never"/>
+  <disable_collisions link1="left_arm_link5" link2="left_arm_gripper" reason="Never"/>
+  <disable_collisions link1="left_arm_link5" link2="left_arm_picker_1" reason="Never"/>
+  <disable_collisions link1="left_arm_link5" link2="left_arm_picker_2" reason="Never"/>
+  <disable_collisions link1="left_arm_link6" link2="left_arm_picker_1" reason="Never"/>
+  <disable_collisions link1="left_arm_link6" link2="left_arm_picker_2" reason="Never"/>
   <disable_collisions link1="right_arm_link0" link2="right_arm_link2" reason="Never"/>
   <disable_collisions link1="right_arm_link0" link2="table" reason="Never"/>
   <disable_collisions link1="right_arm_link1" link2="table" reason="Never"/>
   <disable_collisions link1="right_arm_link3" link2="right_arm_link5" reason="Never"/>
   <disable_collisions link1="right_arm_link3" link2="right_arm_link6" reason="Never"/>
   <disable_collisions link1="right_arm_link4" link2="right_arm_link6" reason="Never"/>
+  <disable_collisions link1="right_arm_link3" link2="right_arm_gripper" reason="Never"/>
+  <disable_collisions link1="right_arm_link3" link2="right_arm_picker_1" reason="Never"/>
+  <disable_collisions link1="right_arm_link3" link2="right_arm_picker_2" reason="Never"/>
+  <disable_collisions link1="right_arm_link4" link2="right_arm_gripper" reason="Never"/>
+  <disable_collisions link1="right_arm_link4" link2="right_arm_picker_1" reason="Never"/>
+  <disable_collisions link1="right_arm_link4" link2="right_arm_picker_2" reason="Never"/>
+  <disable_collisions link1="right_arm_link5" link2="right_arm_gripper" reason="Never"/>
+  <disable_collisions link1="right_arm_link5" link2="right_arm_picker_1" reason="Never"/>
+  <disable_collisions link1="right_arm_link5" link2="right_arm_picker_2" reason="Never"/>
+  <disable_collisions link1="right_arm_link6" link2="right_arm_picker_1" reason="Never"/>
+  <disable_collisions link1="right_arm_link6" link2="right_arm_picker_2" reason="Never"/>
+
+  <!-- The two fingers of a gripper. They were never found in collision either, but they meet
+       when the gripper closes, and that must not count as one. -->
+  <disable_collisions link1="left_arm_picker_1" link2="left_arm_picker_2" reason="Never"/>
+  <disable_collisions link1="right_arm_picker_1" link2="right_arm_picker_2" reason="Never"/>
 
 </robot>
