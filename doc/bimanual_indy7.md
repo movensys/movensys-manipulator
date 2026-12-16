@@ -122,15 +122,15 @@ finished, and at rest a second later.
 
 ## Quest teleoperation
 
-Each controller of a Meta Quest drives the arm of its side. While the grip of a
+Each controller of a Meta Quest drives the arm the operator sees on that side. While the grip of a
 controller is held, the flange of that arm follows the hand, in position and in
 orientation, one to one. The index trigger closes the gripper of that arm.
 
 ```
 teleoperation container               manipulator container
 quest_pose_node
-  controller_pose_left,  joy_left  ─► quest_servo_teleop_left  ─► servo_node_left  ─► sim_bridge_left  ─┐
-  controller_pose_right, joy_right ─► quest_servo_teleop_right ─► servo_node_right ─► sim_bridge_right ─┴─► /joint_command
+  controller_pose_right, joy_right ─► quest_servo_teleop_left  ─► servo_node_left  ─► sim_bridge_left  ─┐
+  controller_pose_left,  joy_left  ─► quest_servo_teleop_right ─► servo_node_right ─► sim_bridge_right ─┴─► /joint_command
 ```
 
 Each arm has a teleoperation node, a MoveIt Servo node and a bridge of its own,
@@ -197,18 +197,19 @@ be switched again.
 
 ### Where the operator stands
 
-As shipped, the operator stands in the robot's place and looks the way the cell
-faces. A hand that moves forward moves its flange to −Y, a hand that moves to
-the left moves it to +X, and the left controller drives the left arm.
+As shipped, the operator faces the cell from the front, as when watching it on
+a screen. A hand that moves forward moves its flange to +Y, away from the
+operator, and a hand that moves to the left moves it to −X. Each controller
+drives the arm the operator sees on that side: the right controller drives the
+left arm of the cell.
 
-To face the cell instead, as when watching it from the front on a screen, edit
+To stand in the robot's place instead and look the way the cell faces, edit
 `config/indy7_bimanual/quest_servo_teleop.yaml` and start the launch file again:
 
-- Set `quest_axis_map` to `"-y,x,z"`. A hand that moves forward then moves its
-  flange to +Y.
+- Set `quest_axis_map` to `"y,-x,z"`. A hand that moves forward then moves its
+  flange to −Y.
 - Exchange `quest_pose_topic` and `enable_topic` between the two nodes. The
-  right hand then drives the left arm of the cell, which is the one on the
-  operator's right.
+  left controller then drives the left arm.
 
 ### Settings
 

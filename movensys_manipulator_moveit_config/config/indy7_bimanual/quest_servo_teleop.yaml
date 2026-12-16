@@ -44,12 +44,14 @@
     # (det = -1) and is rejected, because a mirror cannot be applied to an
     # orientation.
     #
-    # "y,-x,z" is the operator standing in the robot's place: the cell faces -Y
-    # and its left arm is at +X, so forward is -Y and left is +X. For an operator
-    # who faces the cell from the front use "-y,x,z", and swap the controllers
-    # (quest_pose_topic and enable_topic of the two nodes below) so that each
-    # hand drives the arm on its own side.
-    quest_axis_map: "y,-x,z"
+    # "-y,x,z" is the operator facing the cell from the front, as when watching it
+    # on a screen: the cell faces -Y and its left arm is at +X, so the operator's
+    # forward is +Y and the operator's left is -X. The controllers are swapped to
+    # match (quest_pose_topic and enable_topic of the two nodes below), so each
+    # hand drives the arm it sees on its own side. For an operator who stands in
+    # the robot's place use "y,-x,z" and give each node the controller of its
+    # own name again.
+    quest_axis_map: "-y,x,z"
 
     # Extra roll/pitch/yaw [deg] about the cell axes, applied after the map. Yaw
     # turns the operator's "forward"; calibrate this first.
@@ -84,8 +86,9 @@
 
 quest_servo_teleop_left:
   ros__parameters:
-    quest_pose_topic: /quest_pose_publisher/controller_pose_left
-    enable_topic:     /quest_pose_publisher/joy_left
+    # The operator faces the cell, so its left arm is on the operator's right.
+    quest_pose_topic: /quest_pose_publisher/controller_pose_right
+    enable_topic:     /quest_pose_publisher/joy_right
     pose_target_topic: /servo_node_left/pose_target_cmds
     switch_service:    /servo_node_left/switch_command_type
     eef_frame: left_arm_tcp
@@ -94,8 +97,9 @@ quest_servo_teleop_left:
 
 quest_servo_teleop_right:
   ros__parameters:
-    quest_pose_topic: /quest_pose_publisher/controller_pose_right
-    enable_topic:     /quest_pose_publisher/joy_right
+    # The operator faces the cell, so its left arm is on the operator's right.
+    quest_pose_topic: /quest_pose_publisher/controller_pose_left
+    enable_topic:     /quest_pose_publisher/joy_left
     pose_target_topic: /servo_node_right/pose_target_cmds
     switch_service:    /servo_node_right/switch_command_type
     eef_frame: right_arm_tcp
