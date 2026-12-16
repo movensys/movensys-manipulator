@@ -100,6 +100,11 @@ SimBridge::SimBridge()
   this->declare_parameter("set_gripper_service", "/set_gripper_service/no_topic");
   this->declare_parameter("action_name", "/action_name/no_action");
   this->declare_parameter("servo_command_topic", "/servo_command_topic/no_topic");
+  // The Servo node that drives this bridge's joints, and the flag that tells its teleop nodes
+  // that a planned trajectory is running. A model with one bridge per arm gives each bridge
+  // its own, so that a plan for one arm leaves the teleoperation of the other alone.
+  this->declare_parameter("servo_reset_topic", "/servo_node/delta_joint_cmds");
+  this->declare_parameter("execution_active_topic", "/moveit2_trajectory/execution_active");
 
   joint_names_ = this->get_parameter("joint_names").as_string_array();
   gripper_joint_names_ = this->get_parameter("gripper_joint_names").as_string_array();
@@ -111,6 +116,8 @@ SimBridge::SimBridge()
   const auto set_gripper_service = this->get_parameter("set_gripper_service").as_string();
   const auto action_name = this->get_parameter("action_name").as_string();
   const auto servo_command_topic = this->get_parameter("servo_command_topic").as_string();
+  const auto servo_reset_topic = this->get_parameter("servo_reset_topic").as_string();
+  const auto execution_active_topic = this->get_parameter("execution_active_topic").as_string();
 
   gripper_state_ = gripper_open_;
 
@@ -143,10 +150,10 @@ SimBridge::SimBridge()
     std::bind(&SimBridge::cbServoCommand, this, std::placeholders::_1));
 
   pub_servo_reset_ = this->create_publisher<control_msgs::msg::JointJog>(
-    "/servo_node/delta_joint_cmds", 10);
+    servo_reset_topic, 10);
 
   pub_exec_active_ = this->create_publisher<std_msgs::msg::Bool>(
-    "/moveit2_trajectory/execution_active", rclcpp::QoS(1).transient_local());
+    execution_active_topic, rclcpp::QoS(1).transient_local());
   publishExecActive(false);
 
   RCLCPP_INFO(

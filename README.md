@@ -70,9 +70,9 @@ Also provided:
   [`doc/quest_servo_teleop.md`](doc/quest_servo_teleop.md)
 - RGB recording and video conversion,
   [`doc/9_recording.md`](doc/9_recording.md)
-- MoveIt 2 planning for the bi-manual cell with two Indy7 arms
-  (`MANIPULATOR_MODEL=indy7_bimanual`), which so far supports less than the
-  Dobot models, [`doc/bimanual_indy7.md`](doc/bimanual_indy7.md)
+- MoveIt 2 planning and Meta Quest teleoperation for the bi-manual cell with
+  two Indy7 arms (`MANIPULATOR_MODEL=indy7_bimanual`), which so far supports
+  less than the Dobot models, [`doc/bimanual_indy7.md`](doc/bimanual_indy7.md)
 - Host-setup guides, [`doc/1_setup.md`](doc/1_setup.md) and
   [`doc/2_docker.md`](doc/2_docker.md)
 

@@ -1,8 +1,15 @@
 # Quest controller → MoveIt Servo teleoperation (Gazebo)
 
 Drive the arm end-effector with a **Meta Quest right controller** through MoveIt 2
-Servo POSE mode, using a **relative clutch** (right grip = deadman). v1 is arm
-motion only (no gripper).
+Servo POSE mode, using a **relative clutch** (right grip = deadman). For this
+model it is arm motion only: no gripper service is set (see `gripper_service`
+under **Tuning**).
+
+This page describes the single-arm Dobot CR3A. The bi-manual Indy7 cell runs one
+node per arm, each on the controller of its side and with the gripper on the
+index trigger. Its bring-up is in
+[`bimanual_indy7.md`](bimanual_indy7.md#quest-teleoperation); the parameters
+described below apply to each of its nodes.
 
 ```
 quest_pose_node (teleop container)                 quest_servo_teleop (manipulator container)
@@ -28,8 +35,12 @@ quest_pose_node (teleop container)                 quest_servo_teleop (manipulat
 Teleop web client, then:
 ```bash
 ros2 run quest_pose_publisher quest_pose_node --ros-args \
-    -p hand:=right -p pose_source:=grip -p cloudxr_accept_eula:=true
+    -p hand:=right -p pose_source:=grip -p cloudxr_accept_eula:=true \
+    -p use_sim_time:=true
 ```
+`use_sim_time` must be the same here as in step 4, or the grip is refused: see
+`pose_timeout_s` under **Tuning**.
+
 Verify from the manipulator container:
 ```bash
 ros2 topic hz /quest_pose_publisher/controller_pose_right   # ~60 Hz
@@ -143,13 +154,26 @@ a 40° yaw masks to 39.1° of yaw, not 40°.
   the stop for a dead or frozen publisher, which never sends a grip release. The two
   nodes must agree on `use_sim_time`; if not, every pose is stale by ~1.7e9 s and the
   refusal says so in the log.
+- `gripper_service` — a `std_srvs/SetBool` service that closes the gripper on
+  `true` and opens it on `false`, such as the one `sim_bridge` offers. Empty by
+  default, which leaves the gripper alone. With a service set, the Joy axis
+  `gripper_axis_index` (default `2`, the index trigger) closes the gripper when
+  it rises to `gripper_close_threshold` (`0.6`) and opens it when it falls to
+  `gripper_open_threshold` (`0.4`), with or without the clutch. Only a trigger
+  that changes calls the service, so starting the node does not move the
+  gripper. A call that fails is repeated.
+- `execution_active_topic` — where the bridge of this arm reports that a plan is
+  running, default `/moveit2_trajectory/execution_active`. See **Notes**.
 - Servo speed/collision limits live in `config/dobot_cr3a/servo.yaml`
   (`scale.linear/rotational`, singularity thresholds, `check_collisions`).
 
 ## Notes
 - `sim_bridge` publishes `/moveit2_trajectory/execution_active` (latched) on both the
   Gazebo and Isaac Sim paths, so streaming pauses and POSE mode re-anchors around
-  move_group plans. The node only subscribes to it and does not require it. If that
+  move_group plans. The node only subscribes to it and does not require it. The
+  topic is the `execution_active_topic` parameter of the node and of the bridge:
+  the bi-manual cell has one per arm, so a plan for one arm pauses only the
+  teleoperation of that arm. If that
   post-trajectory re-anchor cannot read TF the clutch is dropped rather than left on
   the stale anchor, which would snap the arm back to its pre-plan pose.
 - All TF reads are non-blocking. They run on executor threads, so a retry loop there

@@ -3,8 +3,11 @@
 //
 // quest_servo_teleop
 //
-// Teleoperate the arm with a Meta Quest RIGHT controller through MoveIt 2 Servo,
-// using Servo's POSE command type with *relative clutch* mapping.
+// Teleoperate one arm with one Meta Quest controller through MoveIt 2 Servo,
+// using Servo's POSE command type with *relative clutch* mapping. A single-arm
+// model runs one node on the RIGHT controller. A model with two arms runs one
+// node per arm, each on the controller of its side and the Servo node of its
+// arm: every topic, service and frame below is a parameter.
 //
 // Input  (from movensys-teleoperation / quest_pose_publisher):
 //   <quest_pose_topic>  geometry_msgs/PoseStamped  controller pose (frame quest_world)
@@ -13,9 +16,11 @@
 //       buttons = [primary_click, secondary_click, thumbstick_click, menu_click]
 //
 // Output (to moveit_servo::ServoNode):
-//   /servo_node/pose_target_cmds       geometry_msgs/PoseStamped  target EEF pose
-//   /servo_node/switch_command_type    moveit_msgs/srv/ServoCommandType (POSE=2)
-//   ~/active_mode                      std_msgs/String            DOF mode (latched)
+//   <pose_target_topic>   geometry_msgs/PoseStamped  target EEF pose
+//   <switch_service>      moveit_msgs/srv/ServoCommandType (POSE=2)
+//   ~/active_mode         std_msgs/String            DOF mode (latched)
+// Output (to sim_bridge, only if <gripper_service> is set):
+//   <gripper_service>     std_srvs/srv/SetBool       true closes the gripper
 //
 // Clutch model (deadman): motion only while the grip is held. On the press edge
 // we latch the controller pose (c0,qc0) and the current EEF pose (r0,qr0, from
@@ -65,6 +70,13 @@
 // Note that masking the *target* does not guarantee the arm holds the pinned
 // axis exactly -- Servo's IK, singularity damping and collision slowdown can all
 // leave residual motion there. This is a teleop mapping, not a hard constraint.
+//
+// Gripper: with `gripper_service` set, a Joy axis (the index trigger by default)
+// closes the gripper while it is held and opens it on release, with hysteresis
+// between `gripper_close_threshold` and `gripper_open_threshold`. It does not
+// depend on the clutch, so the operator can grasp without moving the arm. Only
+// a *change* of the trigger calls the service: starting the node never moves a
+// gripper, and a controller that drops out leaves it as it is.
 
 #include <tf2/LinearMath/Matrix3x3.h>
 #include <tf2/LinearMath/Quaternion.h>
@@ -75,9 +87,11 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -88,6 +102,7 @@
 #include <sensor_msgs/msg/joy.hpp>
 #include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <std_srvs/srv/set_bool.hpp>
 
 using namespace std::chrono_literals;
 
@@ -215,6 +230,9 @@ public:
                                                  "/servo_node/switch_command_type");
         base_frame_       = declare<std::string>("base_frame", "world_manipulator");
         eef_frame_        = declare<std::string>("eef_frame", "Link6");
+        // Published by the sim_bridge that executes this arm's planned trajectories.
+        exec_active_topic_ = declare<std::string>("execution_active_topic",
+                                                  "/moveit2_trajectory/execution_active");
 
         // Clutch: use analog grip axis by default; set enable_button_index >= 0 to
         // use a digital button instead.
@@ -268,6 +286,21 @@ public:
         orient_mode_    = declare<std::string>("orient_mode", "rotation");
         validateGestureModes();
 
+        // Gripper: off unless a service is named, so a model without one is
+        // driven exactly as before.
+        gripper_service_ = declare<std::string>("gripper_service", "");
+        gripper_axis_index_ = declare<int>("gripper_axis_index", 2);       // trigger_value
+        gripper_close_threshold_ = declare<double>("gripper_close_threshold", 0.6);
+        gripper_open_threshold_  = declare<double>("gripper_open_threshold", 0.4);
+        if (gripper_open_threshold_ > gripper_close_threshold_) {
+            RCLCPP_WARN(node_->get_logger(),
+                        "gripper_open_threshold %.2f is above gripper_close_threshold %.2f; "
+                        "using %.2f for both.",
+                        gripper_open_threshold_, gripper_close_threshold_,
+                        gripper_close_threshold_);
+            gripper_open_threshold_ = gripper_close_threshold_;
+        }
+
         if (!updateFrameTransform(axis_map_spec_, align_rpy_deg_, rot_map_spec_, rot_rpy_deg_)) {
             RCLCPP_ERROR(node_->get_logger(),
                          "Falling back to an identity operator->robot frame transform.");
@@ -280,6 +313,9 @@ public:
         mode_pub_ = node_->create_publisher<std_msgs::msg::String>(
             "~/active_mode", rclcpp::QoS(1).transient_local());
         switch_client_ = node_->create_client<moveit_msgs::srv::ServoCommandType>(switch_service_);
+        if (!gripper_service_.empty()) {
+            gripper_client_ = node_->create_client<std_srvs::srv::SetBool>(gripper_service_);
+        }
 
         pose_sub_ = node_->create_subscription<geometry_msgs::msg::PoseStamped>(
             quest_pose_topic_, rclcpp::SensorDataQoS(),
@@ -291,7 +327,7 @@ public:
         // sim_bridge publishes this while a move_group plan executes, on both the
         // Isaac Sim and Gazebo paths.
         exec_sub_ = node_->create_subscription<std_msgs::msg::Bool>(
-            "/moveit2_trajectory/execution_active", rclcpp::QoS(1).transient_local(),
+            exec_active_topic_, rclcpp::QoS(1).transient_local(),
             std::bind(&QuestServoTeleop::onExecActive, this, std::placeholders::_1));
 
         tf_buffer_   = std::make_shared<tf2_ros::Buffer>(node_->get_clock());
@@ -323,10 +359,11 @@ public:
 
         RCLCPP_INFO(node_->get_logger(),
                     "quest_servo_teleop: pose<-%s enable<-%s target->%s | base=%s eef=%s "
-                    "pos_scale=%.2f pose_timeout=%.3fs",
+                    "pos_scale=%.2f pose_timeout=%.3fs | gripper %s",
                     quest_pose_topic_.c_str(), enable_topic_.c_str(), pose_target_topic_.c_str(),
                     base_frame_.c_str(), eef_frame_.c_str(), position_scale_,
-                    pose_timeout_s_.load());
+                    pose_timeout_s_.load(),
+                    gripper_service_.empty() ? "off" : gripper_service_.c_str());
     }
 
 private:
@@ -775,6 +812,75 @@ private:
             }
             cycle_prev_ = now;
         }
+
+        updateGripper(*msg);
+    }
+
+    // --- gripper ----------------------------------------------------------
+    // Runs on every Joy message, clutch or not. `grip_wanted_` is what the
+    // trigger asks for and `grip_sent_` what the service last accepted; a call
+    // goes out whenever the two differ and none is under way. So a call that is
+    // refused, lost or finds no server is repeated on a later message, and a
+    // trigger that changes while a call is under way is caught up afterwards.
+    // The first message only records the trigger, without a call. The client
+    // and this callback share the node's default callback group, so none of
+    // this needs a lock.
+    void updateGripper(const sensor_msgs::msg::Joy& msg) {
+        if (!gripper_client_ || gripper_axis_index_ < 0 ||
+            static_cast<size_t>(gripper_axis_index_) >= msg.axes.size()) {
+            return;
+        }
+        const double value = msg.axes[gripper_axis_index_];
+        if (!grip_wanted_.has_value()) {
+            grip_wanted_ = value >= gripper_close_threshold_;
+            grip_sent_ = grip_wanted_;
+            return;
+        }
+        // Between the two thresholds the gripper keeps what it has.
+        if (value >= gripper_close_threshold_) {
+            grip_wanted_ = true;
+        } else if (value <= gripper_open_threshold_) {
+            grip_wanted_ = false;
+        }
+
+        const auto now = std::chrono::steady_clock::now();
+        if (grip_pending_ && now - grip_called_at_ > kGripperCallTimeout) {
+            // The server went away with the request. Give it up, or the gripper
+            // would never be called again.
+            gripper_client_->remove_pending_request(grip_request_id_);
+            grip_pending_ = false;
+            RCLCPP_WARN(node_->get_logger(), "%s did not answer; calling it again.",
+                        gripper_service_.c_str());
+        }
+        if (grip_pending_ || grip_sent_ == grip_wanted_) {
+            return;
+        }
+        if (!gripper_client_->service_is_ready()) {
+            RCLCPP_WARN_THROTTLE(node_->get_logger(), *node_->get_clock(), 2000,
+                                 "Gripper not moved: %s is not available.",
+                                 gripper_service_.c_str());
+            return;
+        }
+
+        const bool close = *grip_wanted_;
+        auto req = std::make_shared<std_srvs::srv::SetBool::Request>();
+        req->data = close;
+        const auto call = gripper_client_->async_send_request(
+            req, [this, close](rclcpp::Client<std_srvs::srv::SetBool>::SharedFuture fut) {
+                grip_pending_ = false;
+                if (fut.get()->success) {
+                    grip_sent_ = close;
+                    RCLCPP_INFO(node_->get_logger(), "Gripper %s.", close ? "CLOSED" : "OPENED");
+                } else {
+                    grip_sent_.reset();  // unknown: the next Joy message calls again
+                    RCLCPP_WARN(node_->get_logger(), "%s refused to %s the gripper: %s",
+                                gripper_service_.c_str(), close ? "close" : "open",
+                                fut.get()->message.c_str());
+                }
+            });
+        grip_request_id_ = call.request_id;
+        grip_called_at_ = now;
+        grip_pending_ = true;
     }
 
     void onExecActive(std_msgs::msg::Bool::SharedPtr msg) {
@@ -1051,7 +1157,7 @@ private:
     rclcpp::Node::SharedPtr node_;
 
     std::string quest_pose_topic_, enable_topic_, pose_target_topic_, switch_service_;
-    std::string base_frame_, eef_frame_;
+    std::string base_frame_, eef_frame_, exec_active_topic_;
     int enable_axis_index_, enable_button_index_;
     double enable_axis_threshold_;
     double position_scale_, orientation_scale_, max_target_step_;
@@ -1070,6 +1176,18 @@ private:
     bool cycle_prev_{false};
     int translate_axis_index_{-1}, orient_axis_index_{-1};
     std::string translate_mode_{"translation"}, orient_mode_{"rotation"};
+
+    // Gripper. Only touched from callbacks of the node's default group.
+    static constexpr std::chrono::seconds kGripperCallTimeout{1};
+    std::string gripper_service_;
+    int gripper_axis_index_{2};
+    double gripper_close_threshold_{0.6}, gripper_open_threshold_{0.4};
+    rclcpp::Client<std_srvs::srv::SetBool>::SharedPtr gripper_client_;
+    std::optional<bool> grip_wanted_;  // true = closed; unset until the first Joy message
+    std::optional<bool> grip_sent_;    // unset after a call that failed
+    bool grip_pending_{false};
+    int64_t grip_request_id_{0};
+    std::chrono::steady_clock::time_point grip_called_at_;
 
     rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr target_pub_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr mode_pub_;

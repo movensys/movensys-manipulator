@@ -1,0 +1,92 @@
+# MoveIt Servo for the bi-manual cell: one Servo node per arm.
+#
+# moveit.launch.py starts a Servo node for every top-level key of this file, named after the
+# key, with the parameters below it. The right arm takes every setting of the left arm (the
+# "<<" line) and replaces only what belongs to one arm, its planning group and two topics,
+# so the two arms cannot drift apart.
+#
+# A node follows pose targets for the tip of its group's chain, left_arm_tcp or right_arm_tcp.
+# It takes them in any frame of the robot, on /servo_node_<side>/pose_target_cmds, once
+# /servo_node_<side>/switch_command_type has put it into POSE mode.
+#
+# Servo does not move an arm that is close to a singularity, and "zero" is one. Bring the
+# arms to "ready" with a plan first.
+
+servo_node_left: &arm_servo
+  move_group_name: left_arm
+  command_out_topic: /left_arm_controller/joint_trajectory   # relayed by sim_bridge_left
+
+  # Fastest the flange is moved towards a pose target. The Butterworth filter below lets the
+  # arm reach 2/(2+1.5) of these: 0.25 m/s and 0.74 rad/s.
+  command_in_type: "unitless"
+  scale:
+    linear: 0.44
+    rotational: 1.3
+    joint: 0.5         # joint speed for joint-jog commands [rad/s]
+
+  override_velocity_scaling_factor: 0.0
+
+  # 25 Hz per arm. Every command becomes one /joint_command message, and the Isaac Sim scenes
+  # take one message per frame for the whole robot, 60 per second. Two arms at 25 Hz fit, and
+  # a flange then runs about 165 ms behind the hand whether one arm moves or both. At 40 Hz
+  # per arm the messages queued up in the scene and that delay grew from 135 ms with one arm
+  # moving to 250 ms with both. Servo wants max_expected_latency to be at least three periods.
+  publish_period: 0.04
+  max_expected_latency: 0.12
+  command_out_type: trajectory_msgs/JointTrajectory
+  publish_joint_positions: true
+  publish_joint_velocities: true
+  publish_joint_accelerations: false
+
+  # Smooth the streamed commands.
+  use_smoothing: true
+  smoothing_filter_plugin_name: "online_signal_smoothing::ButterworthFilterPlugin"
+
+  # Real-time
+  thread_priority: 40
+
+  # A node keeps a planning scene of its own: the robot model and the joint states. It does
+  # not follow move_group's scene, because nothing is published on the topic named here.
+  # MoveIt Servo 2.12 starts only once the newest change to its scene is a joint state. Every
+  # scene message from move_group undoes that, and move_group sends them while an arm moves.
+  # On move_group's topic, in 2 of 7 starts both nodes were still "Waiting to receive robot
+  # state update" after the first plan, and the arms then did not follow the controllers.
+  is_primary_planning_scene_monitor: false
+  monitored_planning_scene_topic: /servo_node_left/monitored_planning_scene
+
+  # Stopping behaviour
+  incoming_command_timeout: 0.1            # halt if no command for this long [s]
+
+  # Singularity / joint-limit handling. The condition number is 7.9 in "ready". Of random
+  # poses within 0.4 rad of "ready" on every joint, 0.2 % were above 17 and none above 30.
+  lower_singularity_threshold: 17.0        # start slowing near this condition number
+  hard_stop_singularity_threshold: 30.0    # hard stop at this condition number
+  leaving_singularity_threshold_multiplier: 2.0
+  joint_limit_margins: [0.1]               # [rad], for every joint
+
+  # Topic names
+  pose_command_in_topic: ~/pose_target_cmds        # PoseStamped from quest_servo_teleop
+  cartesian_command_in_topic: ~/delta_twist_cmds   # TwistStamped
+  joint_command_in_topic: ~/delta_joint_cmds       # JointJog
+  joint_topic: /joint_states                       # current state (published by the sim)
+  status_topic: ~/status
+
+  # Collision checking is off. In Isaac Sim the physics stops an arm at the table, at an
+  # object and at the other arm, and the arm comes away again when the hand does.
+  #
+  # Switched on, a node checks its own arm and gripper against the rest of the robot: the
+  # other arm and its gripper, the column and the table. All of that counts as
+  # self-collision, because the cell is one robot model. Inside the threshold Servo slows
+  # the arm down whichever way it moves, so it leaves as slowly as it came, and once two
+  # parts touch it does not move the arm at all, nor will MoveIt plan from there. See
+  # "Collisions" in doc/bimanual_indy7.md before switching it on.
+  check_collisions: false
+  collision_check_rate: 30.0
+  self_collision_proximity_threshold: 0.03
+  scene_collision_proximity_threshold: 0.03   # must not be below the self-collision value
+
+servo_node_right:
+  <<: *arm_servo
+  move_group_name: right_arm
+  command_out_topic: /right_arm_controller/joint_trajectory   # relayed by sim_bridge_right
+  monitored_planning_scene_topic: /servo_node_right/monitored_planning_scene

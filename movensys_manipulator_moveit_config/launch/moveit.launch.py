@@ -136,8 +136,8 @@ def launch_setup(context, *args, **kwargs):
         run_move_group_node,
     ]
 
-    # moveit2_api and MoveIt Servo each drive a single arm group. A model takes part by
-    # shipping their config file; a model without it (the bi-manual cell) runs without them.
+    # moveit2_api drives a single arm group, and so does a MoveIt Servo node. A model takes
+    # part by shipping their config file; a model without one runs without that node.
     config_dir = os.path.join(
         get_package_share_directory("movensys_manipulator_moveit_config"),
         "config", manipulator_model)
@@ -162,29 +162,41 @@ def launch_setup(context, *args, **kwargs):
             "movensys_manipulator_moveit_config",
             f"config/{manipulator_model}/servo.yaml",
         )
-        actions.append(ComposableNodeContainer(
-            name="servo_container",
-            namespace="",
-            package="rclcpp_components",
-            executable="component_container_mt",
-            output="screen",
-            parameters=[{"use_sim_time": use_sim_time}],
-            composable_node_descriptions=[
-                ComposableNode(
-                    package="moveit_servo",
-                    plugin="moveit_servo::ServoNode",
-                    name="servo_node",
-                    parameters=[
-                        {"moveit_servo": servo_yaml},
-                        moveit_config.robot_description,
-                        moveit_config.robot_description_semantic,
-                        moveit_config.robot_description_kinematics,
-                        moveit_config.joint_limits,
-                        {"use_sim_time": use_sim_time},
-                    ],
-                ),
-            ],
-        ))
+        # A file that holds the Servo parameters themselves configures the one node
+        # "servo_node". A model with a Servo node per arm has one top-level key per node
+        # instead: the key is the node name and its value that node's parameters.
+        if "move_group_name" in servo_yaml:
+            servo_nodes = {"servo_node": servo_yaml}
+        else:
+            servo_nodes = servo_yaml
+        for servo_name, servo_params in servo_nodes.items():
+            # Each node gets a container of its own. MoveIt logs under the name of the
+            # container, not of the node, so this is what tells the arms apart in the log.
+            container_name = (
+                "servo_container" if len(servo_nodes) == 1 else f"{servo_name}_container")
+            actions.append(ComposableNodeContainer(
+                name=container_name,
+                namespace="",
+                package="rclcpp_components",
+                executable="component_container_mt",
+                output="screen",
+                parameters=[{"use_sim_time": use_sim_time}],
+                composable_node_descriptions=[
+                    ComposableNode(
+                        package="moveit_servo",
+                        plugin="moveit_servo::ServoNode",
+                        name=servo_name,
+                        parameters=[
+                            {"moveit_servo": servo_params},
+                            moveit_config.robot_description,
+                            moveit_config.robot_description_semantic,
+                            moveit_config.robot_description_kinematics,
+                            moveit_config.joint_limits,
+                            {"use_sim_time": use_sim_time},
+                        ],
+                    ),
+                ],
+            ))
     else:
         actions.append(LogInfo(
             msg=f"MoveIt Servo not started: {manipulator_model} has no servo.yaml"))

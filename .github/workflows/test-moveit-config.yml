@@ -94,3 +94,24 @@ jobs:
             fi
             echo "  OK: moveit for $model exited after 30s"
           done
+
+      # The teleoperation node is only built where MoveIt Servo takes pose commands,
+      # which is not on Humble.
+      - name: Test quest_servo_teleop launch file
+        if: matrix.ros_distro == 'jazzy'
+        run: |
+          source /opt/ros/${{ matrix.ros_distro }}/setup.bash
+          cd ~/movensys_ws
+          source install/setup.bash
+          for model in dobot_cr3a indy7_bimanual; do
+            echo "=== launch test: quest_servo_teleop ($model) ==="
+            status=0
+            env MANIPULATOR_MODEL=$model timeout 30s ros2 launch \
+              movensys_manipulator_moveit_config quest_servo_teleop.launch.py \
+              use_sim_time:=true || status=$?
+            if [ $status -ne 0 ] && [ $status -ne 124 ]; then
+              echo "  FAILED: quest_servo_teleop for $model exited with status $status"
+              exit 1
+            fi
+            echo "  OK: quest_servo_teleop for $model exited after 30s"
+          done

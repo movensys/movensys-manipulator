@@ -1,0 +1,103 @@
+# Quest teleoperation of the bi-manual cell: one quest_servo_teleop node per arm.
+#
+# quest_servo_teleop.launch.py starts a node for every node name in this file. The left
+# controller drives the left arm and the right controller the right arm, each through the
+# Servo node of its arm (servo.yaml) and each with its own clutch and gripper. The "/**"
+# block holds what the two nodes share.
+
+/**:
+  ros__parameters:
+    # --- frames -----------------------------------------------------------
+    # Targets are sent in the cell frame. eef_frame, further down, is the tip of the arm's
+    # planning group: that is the frame Servo moves, so it is the one to anchor on.
+    base_frame: world_manipulator
+
+    # --- clutch / deadman (grip) ------------------------------------------
+    # Joy layout from quest_pose_publisher:
+    #   axes    = [thumbstick_x, thumbstick_y, trigger_value, squeeze_value]
+    #   buttons = [primary_click, secondary_click, thumbstick_click, menu_click]
+    # squeeze_value (axis 3) is the analog grip -> use it as the clutch.
+    enable_axis_index: 3
+    enable_axis_threshold: 0.6
+    enable_button_index: -1        # >=0 to use a digital button instead of the axis
+
+    # --- gripper (index trigger) ------------------------------------------
+    # The gripper is closed while trigger_value (axis 2) is held and opens on release,
+    # with or without the clutch. It closes when the axis rises to the first threshold and
+    # opens when it falls to the second.
+    gripper_axis_index: 2
+    gripper_close_threshold: 0.6
+    gripper_open_threshold: 0.4
+
+    # --- mapping ----------------------------------------------------------
+    # 1:1, so that two hands moved together move the two flanges together.
+    position_scale: 1.0            # controller metres -> robot metres
+    orientation_scale: 1.0         # 0..1; 1.0 = 1:1 hand rotation
+
+    # --- operator -> robot frame ------------------------------------------
+    # Applied to the position delta AND the orientation delta, as one rotation,
+    # so translation and rotation can never disagree.
+    #
+    # quest_axis_map: signed permutation "<x-src>,<y-src>,<z-src>" mapping the
+    # Quest (ROS-convention: x forward, y left, z up) axes onto the cell axes. It
+    # must be a proper rotation: a plain swap like "y,x,z" mirrors the frame
+    # (det = -1) and is rejected, because a mirror cannot be applied to an
+    # orientation.
+    #
+    # "y,-x,z" is the operator standing in the robot's place: the cell faces -Y
+    # and its left arm is at +X, so forward is -Y and left is +X. For an operator
+    # who faces the cell from the front use "-y,x,z", and swap the controllers
+    # (quest_pose_topic and enable_topic of the two nodes below) so that each
+    # hand drives the arm on its own side.
+    quest_axis_map: "y,-x,z"
+
+    # Extra roll/pitch/yaw [deg] about the cell axes, applied after the map. Yaw
+    # turns the operator's "forward"; calibrate this first.
+    align_rpy_deg: [0.0, 0.0, 0.0]
+
+    # Extra rotation applied to the ORIENTATION delta only, on top of the two
+    # above (same "<x-src>,<y-src>,<z-src>" / [roll, pitch, yaw] forms). Leave
+    # these at identity unless translation is already correct and only the wrist
+    # axes are wrong.
+    rotation_axis_map: "x,y,z"
+    rotation_rpy_deg: [0.0, 0.0, 0.0]
+
+    # Log, at 2 Hz while the clutch is held, which hand axis drove which robot
+    # axis. Move/twist about one axis at a time and read the mapping off.
+    debug_axes: false
+    max_target_step: 0.05          # max target jump per publish [m] (glitch guard)
+    stream_rate_hz: 50.0
+
+    # --- DOF modes --------------------------------------------------------
+    # full, translation, rotation, tilt, planar, vertical, yaw, pitch, roll or
+    # custom: see doc/quest_servo_teleop.md. Each node has its own mode. Switch
+    # at runtime with:
+    #   ros2 param set /quest_servo_teleop_left motion_mode translation
+    motion_mode: full
+    mask_frame: base               # base | tool
+    custom_dof_gain: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+
+    # Index into Joy.buttons of the button that steps through mode_cycle_list;
+    # -1 disables it.
+    mode_cycle_button: -1
+    mode_cycle_list: ["full", "translation", "planar", "yaw"]
+
+quest_servo_teleop_left:
+  ros__parameters:
+    quest_pose_topic: /quest_pose_publisher/controller_pose_left
+    enable_topic:     /quest_pose_publisher/joy_left
+    pose_target_topic: /servo_node_left/pose_target_cmds
+    switch_service:    /servo_node_left/switch_command_type
+    eef_frame: left_arm_tcp
+    execution_active_topic: /moveit2_trajectory/left_arm/execution_active
+    gripper_service: /wmx/left_arm/set_gripper
+
+quest_servo_teleop_right:
+  ros__parameters:
+    quest_pose_topic: /quest_pose_publisher/controller_pose_right
+    enable_topic:     /quest_pose_publisher/joy_right
+    pose_target_topic: /servo_node_right/pose_target_cmds
+    switch_service:    /servo_node_right/switch_command_type
+    eef_frame: right_arm_tcp
+    execution_active_topic: /moveit2_trajectory/right_arm/execution_active
+    gripper_service: /wmx/right_arm/set_gripper

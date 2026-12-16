@@ -107,7 +107,7 @@ if(HAVE_SERVO_COMMAND_TYPE)
   ament_target_dependencies(keyboard_teleop rclcpp geometry_msgs control_msgs moveit_msgs std_msgs tf2 tf2_ros)
 
   add_executable(quest_servo_teleop src/quest_servo_teleop.cpp)
-  ament_target_dependencies(quest_servo_teleop rclcpp rcl_interfaces geometry_msgs sensor_msgs moveit_msgs std_msgs tf2 tf2_ros)
+  ament_target_dependencies(quest_servo_teleop rclcpp rcl_interfaces geometry_msgs sensor_msgs moveit_msgs std_msgs std_srvs tf2 tf2_ros)
 endif()
 
 add_executable(trajectory_test src/trajectory_test.cpp)

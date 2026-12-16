@@ -4,7 +4,9 @@ Two Neuromeka Indy7 v3 arms mounted sideways on a central column above a table,
 each with a two-finger gripper. MoveIt 2 can plan and execute for the left arm,
 the right arm, or both arms together. Both-arm plans keep the arms and their
 grippers clear of each other along the whole motion. The grippers are opened and
-closed with a service call. See [Grippers](#grippers).
+closed with a service call. See [Grippers](#grippers). Both arms can also be
+driven by hand, with the two controllers of a Meta Quest. See
+[Quest teleoperation](#quest-teleoperation).
 
 This model supports less than the Dobot models. See
 [What is not supported yet](#what-is-not-supported-yet).
@@ -24,6 +26,9 @@ This model supports less than the Dobot models. See
 | Gripper services | `/wmx/left_arm/set_gripper`, `/wmx/right_arm/set_gripper` |
 | Planning frame | `world_manipulator` |
 | Controllers | `/left_arm_controller/follow_joint_trajectory`, `/right_arm_controller/follow_joint_trajectory` |
+| MoveIt Servo nodes | `servo_node_left`, `servo_node_right` |
+| Teleoperation nodes | `quest_servo_teleop_left`, `quest_servo_teleop_right` |
+| Plan-is-running flags | `/moveit2_trajectory/left_arm/execution_active`, `/moveit2_trajectory/right_arm/execution_active` |
 
 `world_manipulator` is at the centre of the cell base on the floor, Z up. The
 cell faces −Y and the left arm is the one at +X. The table top is at z = 0.8 m,
@@ -69,6 +74,9 @@ the MotionPlanning panel, choose a planning group, set the goal either by
 picking `ready` under Goal State or by dragging the marker at the flange, then
 press **Plan & Execute**. With `both_arms` there is one marker per arm.
 
+The launch file also starts one MoveIt Servo node per arm. Only the
+[Quest teleoperation](#quest-teleoperation) uses them.
+
 ## Grippers
 
 Each bridge opens and closes the gripper of its arm. `true` closes and `false`
@@ -112,6 +120,142 @@ finished, and at rest a second later.
   [`gripper.xacro`](../movensys_manipulator_description/urdf/indy7_bimanual/gripper.xacro)
   for what it leaves out.
 
+## Quest teleoperation
+
+Each controller of a Meta Quest drives the arm of its side. While the grip of a
+controller is held, the flange of that arm follows the hand, in position and in
+orientation, one to one. The index trigger closes the gripper of that arm.
+
+```
+teleoperation container               manipulator container
+quest_pose_node
+  controller_pose_left,  joy_left  ─► quest_servo_teleop_left  ─► servo_node_left  ─► sim_bridge_left  ─┐
+  controller_pose_right, joy_right ─► quest_servo_teleop_right ─► servo_node_right ─► sim_bridge_right ─┴─► /joint_command
+```
+
+Each arm has a teleoperation node, a MoveIt Servo node and a bridge of its own,
+so the arms are driven independently. A trigger reaches the bridge of its arm
+through the gripper service.
+
+It needs ROS 2 Jazzy in both containers. On Humble, MoveIt Servo takes no pose
+commands and the teleoperation node is not built. Both containers must share
+`ROS_DOMAIN_ID` and use `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`. The Quest is
+connected as `doc/3_quest_pose.md` in the `movensys-teleoperation` repository
+describes.
+
+### Running it
+
+Start the bridge and MoveIt first: as in steps 2 and 3 above, or with Isaac Sim
+as `indy7_bimanual/README.md` in the `movensys-simulation` repository describes.
+
+**1. Bring both arms to `ready`.** In RViz choose the planning group
+`both_arms` and the goal state `ready`, and press **Plan & Execute**. Servo does
+not move an arm that is close to a singularity, and `zero`, where the arms
+start, is one. Until an arm has moved for the first time, its Servo node logs
+`Waiting to receive robot state update.` once a second.
+
+**2. Start the Quest publisher for both controllers.**
+```
+mtele ros2 run quest_pose_publisher quest_pose_node --ros-args -p hand:=both -p pose_source:=grip -p cloudxr_accept_eula:=true
+```
+With Isaac Sim, add `-p use_sim_time:=true`. The teleoperation nodes compare the
+time stamp of every pose with their own clock, and without it they refuse the
+grip with `Clutch engage refused: pose is ... ms old`.
+
+**3. Start the teleoperation nodes.** With Isaac Sim, use `use_sim_time:=true`.
+```
+mros env MANIPULATOR_MODEL=indy7_bimanual ros2 launch movensys_manipulator_moveit_config quest_servo_teleop.launch.py use_sim_time:=false
+```
+Each node logs `Servo switched to POSE mode.` Start this launch file again
+whenever `moveit.launch.py` has been restarted, because a new Servo node has to
+be switched again.
+
+### Operating
+
+- **Grip.** Hold it and the flange follows what the hand does from then on.
+  Release it and the arm stops. Move the hand to a more comfortable place, hold
+  the grip again and carry on: the arm does not jump.
+- **Trigger.** Hold it and the gripper closes. Release it and the gripper opens.
+  This works with or without the grip, so a hand can grasp without moving its
+  arm. Starting the teleoperation does not move a gripper. Only a trigger that
+  changes does.
+- A hand that turns makes the gripper turn about the flange. The grasp frame is
+  183 mm away from it, so it swings.
+- A flange moves at up to 0.25 m/s and turns at up to 0.74 rad/s. A faster hand
+  is followed at that speed until the flange has caught up. In Isaac Sim a
+  flange was about 165 ms behind its hand.
+- While MoveIt executes a plan for an arm, the teleoperation of that arm waits,
+  even with the grip held, and carries on afterwards from where the plan left
+  the arm. The other arm keeps following its controller. A plan for
+  `both_arms` makes both wait.
+- When the poses of a controller stop arriving, for example while the headset
+  does not track it, its arm stops. When they return, the arm carries on from
+  where it is.
+- After each plan the Servo nodes log `Command type has not been set, cannot
+  accept input`. That is the bridge reporting the plan in a message that Servo
+  does not take during teleoperation. It can be ignored.
+
+### Where the operator stands
+
+As shipped, the operator stands in the robot's place and looks the way the cell
+faces. A hand that moves forward moves its flange to −Y, a hand that moves to
+the left moves it to +X, and the left controller drives the left arm.
+
+To face the cell instead, as when watching it from the front on a screen, edit
+`config/indy7_bimanual/quest_servo_teleop.yaml` and start the launch file again:
+
+- Set `quest_axis_map` to `"-y,x,z"`. A hand that moves forward then moves its
+  flange to +Y.
+- Exchange `quest_pose_topic` and `enable_topic` between the two nodes. The
+  right hand then drives the left arm of the cell, which is the one on the
+  operator's right.
+
+### Settings
+
+- [`config/indy7_bimanual/quest_servo_teleop.yaml`](../movensys_manipulator_moveit_config/config/indy7_bimanual/quest_servo_teleop.yaml)
+  holds the parameters of the two teleoperation nodes. What they share is under
+  `/**`. The controller, the Servo node, the flange frame and the gripper
+  service of an arm are under the name of its node.
+  [`quest_servo_teleop.md`](quest_servo_teleop.md) explains the parameters,
+  among them the motion modes, which keep a hand to some directions only.
+- A parameter is changed at run time for one node at a time:
+  ```
+  mros ros2 param set /quest_servo_teleop_left motion_mode translation
+  mros ros2 param set /quest_servo_teleop_right motion_mode translation
+  ```
+- [`config/indy7_bimanual/servo.yaml`](../movensys_manipulator_moveit_config/config/indy7_bimanual/servo.yaml)
+  holds the parameters of the two Servo nodes. `scale.linear` and
+  `scale.rotational` set the speed limits.
+
+### Collisions
+
+As shipped, Servo's collision check is off. In Isaac Sim the physics stops an
+arm at the table, at an object and at the other arm, and the arm comes away
+again when the hand does. With `loopback:=true` nothing stops the arms. They
+pass through the table and through each other.
+
+The check is `check_collisions` in `servo.yaml`. It can also be switched while
+everything runs:
+```
+mros ros2 param set /servo_node_left moveit_servo.check_collisions true
+mros ros2 param set /servo_node_right moveit_servo.check_collisions true
+```
+Each node then checks its own arm and gripper against the rest of the robot
+model: the other arm and its gripper, the column and the table. It does not know
+the objects in the simulator, such as the crate and the bottles, nor collision
+objects added to MoveIt's planning scene. Two things follow from how MoveIt
+Servo 2.12 does this check:
+
+- Within 30 mm of the other parts, Servo slows the arm down, and the closer the
+  slower, whichever way the arm moves. So the arm leaves as slowly as it came.
+  A gripper lowered at 80 mm/s stopped 7 mm above the table. When the hand then
+  went back up in 2 s, the flange took 7 s or more to follow.
+- Once two parts touch in the model, Servo does not move the arm in any
+  direction, and MoveIt does not plan from there either. Two hands that moved
+  towards each other as fast as Servo follows ended like this, with the grasp
+  frames about 150 mm apart. To get out, switch the check off, let the arms
+  follow the hands apart, and switch it on again.
+
 ## What is not supported yet
 
 - **Gazebo.** There are no Gazebo files. The Isaac Sim scenes are in the
@@ -121,9 +265,11 @@ finished, and at rest a second later.
   and move the joints of a gripper that mimic `picker_1_joint` along with it.
   Each command message carries the six joints of one arm and
   `picker_1_joint` and `picker_2_joint` of its gripper.
-- **`moveit2_api` and MoveIt Servo.** Both drive a single arm group, so
-  `moveit.launch.py` does not start them for this model. This also rules out
-  the keyboard, hand and Quest teleoperation and the `/wmx/moveit2/*` services.
+- **`moveit2_api`, and the keyboard and hand teleoperation.** `moveit2_api`
+  drives a single arm group, so `moveit.launch.py` does not start it for this
+  model, and the `/wmx/moveit2/*` services are missing with it. The keyboard
+  teleoperation talks to a Servo node called `servo_node`, which this model
+  does not have, and the hand teleoperation has no configuration for it.
 - **The demos** (trajectory test, coverage pose, AprilTag, Nvblox, YOLO) and
   Isaac cuMotion.
 - **The real robot.**

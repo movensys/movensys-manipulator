@@ -5,6 +5,9 @@
 # gripper_open and gripper_close are the angle, in radians, of the bars that carry the fingers:
 # 0.9441 brings the pads together, and a gripper that meets an object on the way stops there
 # and holds it.
+# Each bridge also relays the commands of the Servo node of its arm (servo.yaml), and while it
+# runs a planned trajectory it says so on execution_active_topic, which pauses the
+# teleoperation of that arm only.
 sim_bridge_left:
   ros__parameters:
     joint_names:
@@ -25,6 +28,8 @@ sim_bridge_left:
     set_gripper_service: /wmx/left_arm/set_gripper
     action_name: /left_arm_controller/follow_joint_trajectory
     servo_command_topic: /left_arm_controller/joint_trajectory
+    servo_reset_topic: /servo_node_left/delta_joint_cmds
+    execution_active_topic: /moveit2_trajectory/left_arm/execution_active
 
 sim_bridge_right:
   ros__parameters:
@@ -46,3 +51,5 @@ sim_bridge_right:
     set_gripper_service: /wmx/right_arm/set_gripper
     action_name: /right_arm_controller/follow_joint_trajectory
     servo_command_topic: /right_arm_controller/joint_trajectory
+    servo_reset_topic: /servo_node_right/delta_joint_cmds
+    execution_active_topic: /moveit2_trajectory/right_arm/execution_active
