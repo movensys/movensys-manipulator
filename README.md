@@ -1,7 +1,7 @@
 # Movensys Manipulator
 
 ROS 2 packages, Docker compose configs, and end-to-end examples for driving
-[Dobot CR3A/CR5A](https://www.movensys.com/) manipulators with the
+[Dobot CR3A/CR5A](https://www.dobot-robots.com/products/cra-series/dobot-cra-series.html) and [Oriental Motor OVR6048K1-V](https://www.orientalmotor.co.jp/ja/products/robots-controllers/ovr-6-axis-articulated-robot) manipulators with the
 [WMX R2](https://github.com/movensys/wmx-r2) motion control stack,
 MoveIt 2 / NVIDIA Isaac cuMotion planning, and perception via Nvblox, YOLO,
 and AprilTag.
@@ -10,7 +10,7 @@ and AprilTag.
 
 This repository is a ROS 2 workspace package set that pairs the WMX motion
 engine with a planning and perception stack on top of either Gazebo or
-[NVIDIA Isaac Sim](https://github.com/movensys/movensys-simulation). It
+[NVIDIA Isaac Sim](https://developer.nvidia.com/isaac/sim). It
 supports three execution modes for every example:
 
 - **Simulation**: pure simulation (Isaac Sim or Gazebo), no hardware
