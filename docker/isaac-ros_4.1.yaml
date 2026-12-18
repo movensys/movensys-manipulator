@@ -13,6 +13,15 @@ services:
     network_mode: host
     ipc: host
     runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    group_add:
+      - "0"   # root group — nvidia-container-toolkit ≥1.18 mounts Jetson GPU devices as root:root (not root:video)
     working_dir: /home/admin/workspaces/movensys_ws
     entrypoint:
       - /bin/bash
