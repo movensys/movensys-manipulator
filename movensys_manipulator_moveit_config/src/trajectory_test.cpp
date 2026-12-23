@@ -5,6 +5,7 @@
 #include <map>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <rclcpp/rclcpp.hpp>
@@ -12,6 +13,7 @@
 #include "moveit2_client.hpp"
 
 bool runTrajectory(const rclcpp::Node::SharedPtr& node, moveit2_client::MoveIt2Client& client);
+bool hasValidWaypoints(const rclcpp::Node::SharedPtr& node);
 
 int main(int argc, char* argv[]){
     rclcpp::init(argc, argv);
@@ -57,6 +59,13 @@ int main(int argc, char* argv[]){
     node->declare_parameter("joint_movement_poses_0", std::vector<double>(1, 0.0));
     node->declare_parameter("joint_movement_poses_1", std::vector<double>(1, 0.0));
 
+    if (!hasValidWaypoints(node)) {
+        executor.cancel();
+        spin_thread.join();
+        rclcpp::shutdown();
+        return 1;
+    }
+
     moveit2_client::MoveIt2Client client(node, "movensys_manipulator_arm");
 
     client.base_name         = node->get_parameter("base_name").as_string();
@@ -79,12 +88,39 @@ int main(int argc, char* argv[]){
         client.vel_scale, client.acc_scale, client.max_step,
         client.planning_time, client.delay_exec, client.delay_gripper, client.timeout);
 
-    runTrajectory(node, client);
+    const bool ok = runTrajectory(node, client);
 
     executor.cancel();
     spin_thread.join();
     rclcpp::shutdown();
-    return 0;
+    return ok ? 0 : 1;
+}
+
+// Checks every waypoint before the first move, so a missing or incomplete
+// trajectory.yaml never moves the arm.
+bool hasValidWaypoints(const rclcpp::Node::SharedPtr& node)
+{
+    const size_t joints = node->get_parameter("joint_names").as_string_array().size();
+    const std::vector<std::pair<std::string, size_t>> expected = {
+        {"joint_initial_0", joints},
+        {"cartesian_poses_0", 6}, {"cartesian_poses_1", 6},
+        {"relative_base_deltas_0", 6}, {"relative_base_deltas_1", 6},
+        {"relative_tool_deltas_0", 6}, {"relative_tool_deltas_1", 6},
+        {"joint_poses_0", joints}, {"joint_poses_1", joints},
+        {"joint_movement_poses_0", 6}, {"joint_movement_poses_1", 6},
+    };
+
+    bool valid = true;
+    for (const auto& [name, size] : expected) {
+        const size_t actual = node->get_parameter(name).as_double_array().size();
+        if (actual != size) {
+            RCLCPP_ERROR(node->get_logger(),
+                "%s has %zu values, expected %zu. Check trajectory.yaml for this robot.",
+                name.c_str(), actual, size);
+            valid = false;
+        }
+    }
+    return valid;
 }
 
 static moveit2_client::PoseTarget toPose(const std::vector<double>& v)
