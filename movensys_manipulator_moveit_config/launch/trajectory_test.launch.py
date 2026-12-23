@@ -46,6 +46,10 @@ def generate_launch_description():
     moveit2_client_config = os.path.join(
         pkg_share, "config", manipulator_model, "moveit2_client.yaml")
     trajectory_config = os.path.join(pkg_share, "config", manipulator_model, "trajectory.yaml")
+    if not os.path.isfile(trajectory_config):
+        raise FileNotFoundError(
+            f"No trajectory test waypoints for MANIPULATOR_MODEL={manipulator_model}: "
+            f"{trajectory_config} does not exist")
 
     trajectory_node = Node(
         package="movensys_manipulator_moveit_config",

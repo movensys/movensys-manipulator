@@ -5,6 +5,8 @@ on:
     branches: [main, devel]
     paths:
       - 'movensys_manipulator_moveit_config/**'
+      - 'movensys_manipulator_description/**'
+      - '.github/workflows/test-moveit-config.yml'
 
 defaults:
   run:
@@ -26,8 +28,6 @@ jobs:
     # setup-ros action is needed (it queries the GitHub API anonymously and
     # fails on rate limits).
     container: ros:${{ matrix.ros_distro }}-ros-base
-    env:
-      MANIPULATOR_MODEL: dobot_cr3a
 
     steps:
       - name: Checkout
@@ -62,17 +62,35 @@ jobs:
           source /opt/ros/${{ matrix.ros_distro }}/setup.bash
           cd ~/movensys_ws
           source install/setup.bash
-          echo '=== launch test: sim_bridge ==='
-          timeout 30s ros2 launch movensys_manipulator_moveit_config sim_bridge.launch.py \
-            use_sim_time:=true \
-            || [ $? -eq 124 ] && echo '  OK: sim_bridge exited after 30s'
+          for model in dobot_cr3a dobot_cr5a nachi_mz07 ovr6048k1-v; do
+            echo "=== launch test: sim_bridge ($model) ==="
+            # 124 is timeout ending a launch that was still running, which is a pass.
+            status=0
+            env MANIPULATOR_MODEL=$model timeout 30s ros2 launch \
+              movensys_manipulator_moveit_config sim_bridge.launch.py use_sim_time:=true \
+              || status=$?
+            if [ $status -ne 0 ] && [ $status -ne 124 ]; then
+              echo "  FAILED: sim_bridge ($model) exited with $status"
+              exit 1
+            fi
+            echo "  OK: sim_bridge ($model)"
+          done
 
       - name: Test moveit launch file
         run: |
           source /opt/ros/${{ matrix.ros_distro }}/setup.bash
           cd ~/movensys_ws
           source install/setup.bash
-          echo '=== launch test: moveit ==='
-          timeout 30s ros2 launch movensys_manipulator_moveit_config moveit.launch.py \
-            use_sim_time:=true \
-            || [ $? -eq 124 ] && echo '  OK: moveit exited after 30s'
+          for model in dobot_cr3a dobot_cr5a nachi_mz07 ovr6048k1-v; do
+            echo "=== launch test: moveit ($model) ==="
+            # 124 is timeout ending a launch that was still running, which is a pass.
+            status=0
+            env MANIPULATOR_MODEL=$model timeout 30s ros2 launch \
+              movensys_manipulator_moveit_config moveit.launch.py use_sim_time:=true \
+              || status=$?
+            if [ $status -ne 0 ] && [ $status -ne 124 ]; then
+              echo "  FAILED: moveit ($model) exited with $status"
+              exit 1
+            fi
+            echo "  OK: moveit ($model)"
+          done

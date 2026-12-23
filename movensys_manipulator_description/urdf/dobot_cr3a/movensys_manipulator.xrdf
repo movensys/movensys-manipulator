@@ -175,9 +175,35 @@ geometry:
           radius: 0.05
       # center is bracket
       # y : front, z : up
+      # Spheres cover the whole gripper.STL: body, jaws, then fingers.
       gripper:
-        - center: [0.0, 0.08, 0.0]
-          radius: 0.05
+        # body
+        - center: [-0.0035, -0.0060, 0.0930]
+          radius: 0.045
+        - center: [0.0445, -0.0060, 0.0930]
+          radius: 0.045
+        - center: [-0.0035, 0.0340, 0.0930]
+          radius: 0.041
+        - center: [0.0445, 0.0340, 0.0930]
+          radius: 0.041
+        - center: [-0.0035, 0.0740, 0.0930]
+          radius: 0.041
+        - center: [0.0445, 0.0740, 0.0930]
+          radius: 0.041
+        # jaws
+        - center: [-0.0365, 0.1080, 0.0930]
+          radius: 0.036
+        - center: [0.0005, 0.1080, 0.0930]
+          radius: 0.036
+        - center: [0.0405, 0.1080, 0.0930]
+          radius: 0.036
+        - center: [0.0775, 0.1080, 0.0930]
+          radius: 0.036
+        # fingers
+        - center: [-0.0315, 0.1420, 0.0930]
+          radius: 0.026
+        - center: [0.0725, 0.1420, 0.0930]
+          radius: 0.026
       picker_1:
         - center: [0.0, 0.0, 0.0]
           radius: 0.04

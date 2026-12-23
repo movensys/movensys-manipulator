@@ -5,6 +5,7 @@ on:
     branches: [main, devel]
     paths:
       - 'movensys_manipulator_description/**'
+      - '.github/workflows/test-description.yml'
 
 defaults:
   run:
@@ -61,7 +62,7 @@ jobs:
           source /opt/ros/${{ matrix.ros_distro }}/setup.bash
           cd ~/movensys_ws
           source install/setup.bash
-          for model in dobot_cr3a dobot_cr5a nachi_mz07; do
+          for model in dobot_cr3a dobot_cr5a nachi_mz07 ovr6048k1-v; do
             echo "=== xacro test: $model ==="
             xacro src/movensys-manipulator/movensys_manipulator_description/urdf/$model/movensys_manipulator.xacro \
               > /tmp/$model.urdf
@@ -73,9 +74,16 @@ jobs:
           source /opt/ros/${{ matrix.ros_distro }}/setup.bash
           cd ~/movensys_ws
           source install/setup.bash
-          for model in dobot_cr3a dobot_cr5a nachi_mz07; do
+          for model in dobot_cr3a dobot_cr5a nachi_mz07 ovr6048k1-v; do
             echo "=== launch test: $model ==="
+            # 124 is timeout ending a launch that was still running, which is a pass.
+            status=0
             env MANIPULATOR_MODEL=$model timeout 30s ros2 launch \
               movensys_manipulator_description gazebo_trajectory_simulation.launch.py \
-              || [ $? -eq 124 ] && echo "  OK: $model launch exited after 30s"
+              || status=$?
+            if [ $status -ne 0 ] && [ $status -ne 124 ]; then
+              echo "  FAILED: $model launch exited with $status"
+              exit 1
+            fi
+            echo "  OK: $model"
           done
