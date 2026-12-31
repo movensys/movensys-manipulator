@@ -24,6 +24,7 @@ This model supports less than the Dobot models. See
 | Tool flange frames | `left_arm_tcp`, `right_arm_tcp` |
 | Grasp frames | `left_arm_grasp`, `right_arm_grasp` |
 | Gripper services | `/wmx/left_arm/set_gripper`, `/wmx/right_arm/set_gripper` |
+| Gripper position topics | `/sim_bridge_left/gripper_position`, `/sim_bridge_right/gripper_position` |
 | Planning frame | `world_manipulator` |
 | Controllers | `/left_arm_controller/follow_joint_trajectory`, `/right_arm_controller/follow_joint_trajectory` |
 | MoveIt Servo nodes | `servo_node_left`, `servo_node_right` |
@@ -94,6 +95,15 @@ the arm to stay where `/joint_states` reports it at that moment. In Isaac Sim an
 arm was about 10 mrad short of its goal when MoveIt reported a motion as
 finished, and at rest a second later.
 
+To set a gripper anywhere between open and closed, publish a number from 0
+(open) to 1 (closed) on the position topic of its bridge. This is what the Quest
+trigger uses. Use `/sim_bridge_right/gripper_position` for the right arm.
+```
+mros ros2 topic pub --once /sim_bridge_left/gripper_position std_msgs/msg/Float64 '"{data: 0.5}"'
+```
+An arm at rest is told to hold the position it was last sent to, so it does not
+have to have stopped first.
+
 - Each finger hangs on two parallel bars, so it keeps its direction while it
   swings inwards. `picker_1_joint` is the angle of those bars in radians. At 0
   the gripper is open, with 95 mm between the pads. At 0.9441 it is closed, with
@@ -124,7 +134,7 @@ finished, and at rest a second later.
 
 Each controller of a Meta Quest drives the arm the operator sees on that side. While the grip of a
 controller is held, the flange of that arm follows the hand, in position and in
-orientation, one to one. The index trigger closes the gripper of that arm.
+orientation, one to one. The gripper of that arm follows the index trigger.
 
 ```
 teleoperation container               manipulator container
@@ -135,7 +145,7 @@ quest_pose_node
 
 Each arm has a teleoperation node, a MoveIt Servo node and a bridge of its own,
 so the arms are driven independently. A trigger reaches the bridge of its arm
-through the gripper service.
+on the gripper position topic.
 
 It needs ROS 2 Jazzy in both containers. On Humble, MoveIt Servo takes no pose
 commands and the teleoperation node is not built. Both containers must share
@@ -175,10 +185,12 @@ be switched again.
 - **Grip.** Hold it and the flange follows what the hand does from then on.
   Release it and the arm stops. Move the hand to a more comfortable place, hold
   the grip again and carry on: the arm does not jump.
-- **Trigger.** Hold it and the gripper closes. Release it and the gripper opens.
-  This works with or without the grip, so a hand can grasp without moving its
-  arm. Starting the teleoperation does not move a gripper. Only a trigger that
-  changes does.
+- **Trigger.** The gripper closes as far as the trigger is pulled: released is
+  open, half way is half closed, pulled home is closed. This works with or
+  without the grip, so a hand can grasp without moving its arm. Starting the
+  teleoperation does not move a gripper. Only a trigger that changes does.
+  To have the trigger switch the gripper between open and closed instead, remove
+  `gripper_position_topic` from the two nodes in `quest_servo_teleop.yaml`.
 - A hand that turns makes the gripper turn about the flange. The grasp frame is
   183 mm away from it, so it swings.
 - A flange moves at up to 0.25 m/s and turns at up to 0.74 rad/s. A faster hand

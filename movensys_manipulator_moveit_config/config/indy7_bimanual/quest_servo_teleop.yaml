@@ -22,10 +22,16 @@
     enable_button_index: -1        # >=0 to use a digital button instead of the axis
 
     # --- gripper (index trigger) ------------------------------------------
-    # The gripper is closed while trigger_value (axis 2) is held and opens on release,
-    # with or without the clutch. It closes when the axis rises to the first threshold and
-    # opens when it falls to the second.
+    # The gripper follows trigger_value (axis 2), with or without the clutch: released is
+    # open, pulled home is closed, and half way is half closed. The trigger travel between
+    # the two values below is what counts, so a finger resting on the trigger does not
+    # close the gripper a little and a trigger that stops short of 1.0 still closes it.
     gripper_axis_index: 2
+    gripper_trigger_open: 0.05
+    gripper_trigger_closed: 0.95
+    # Without gripper_position_topic in the two nodes below, the trigger switches the
+    # gripper through gripper_service instead: closed when the axis rises to the first
+    # threshold, open when it falls to the second.
     gripper_close_threshold: 0.6
     gripper_open_threshold: 0.4
 
@@ -94,6 +100,7 @@ quest_servo_teleop_left:
     eef_frame: left_arm_tcp
     execution_active_topic: /moveit2_trajectory/left_arm/execution_active
     gripper_service: /wmx/left_arm/set_gripper
+    gripper_position_topic: /sim_bridge_left/gripper_position
 
 quest_servo_teleop_right:
   ros__parameters:
@@ -105,3 +112,4 @@ quest_servo_teleop_right:
     eef_frame: right_arm_tcp
     execution_active_topic: /moveit2_trajectory/right_arm/execution_active
     gripper_service: /wmx/right_arm/set_gripper
+    gripper_position_topic: /sim_bridge_right/gripper_position

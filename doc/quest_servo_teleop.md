@@ -162,6 +162,13 @@ a 40° yaw masks to 39.1° of yaw, not 40°.
   `gripper_open_threshold` (`0.4`), with or without the clutch. Only a trigger
   that changes calls the service, so starting the node does not move the
   gripper. A call that fails is repeated.
+- `gripper_position_topic` — where the gripper is told how far to close, as a
+  `std_msgs/Float64` from 0 (open) to 1 (closed), such as the topic `sim_bridge`
+  listens on when its own `gripper_position_topic` is set. Empty by default.
+  With a topic set, the gripper follows the trigger in proportion and
+  `gripper_service` is not called: the trigger travel from
+  `gripper_trigger_open` (`0.05`) to `gripper_trigger_closed` (`0.95`) is sent
+  as 0 to 1, whenever it changes.
 - `execution_active_topic` — where the bridge of this arm reports that a plan is
   running, default `/moveit2_trajectory/execution_active`. See **Notes**.
 - Servo speed/collision limits live in `config/dobot_cr3a/servo.yaml`

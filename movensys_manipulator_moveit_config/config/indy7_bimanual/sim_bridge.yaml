@@ -1,7 +1,8 @@
 # One sim_bridge node per arm: sim_bridge.launch.py starts a node for every top-level key.
 # Each serves the FollowJointTrajectory action of its MoveIt controller and commands only its
 # own six joints and the two driving joints of its gripper, by name, on the shared
-# /joint_command topic. Its set_gripper service closes (true) or opens (false) that gripper.
+# /joint_command topic. Its set_gripper service closes (true) or opens (false) that gripper,
+# and on gripper_position_topic a number from 0 (open) to 1 (closed) sets it anywhere between.
 # gripper_open and gripper_close are the angle, in radians, of the bars that carry the fingers:
 # 0.9441 brings the pads together, and a gripper that meets an object on the way stops there
 # and holds it.
@@ -26,6 +27,7 @@ sim_bridge_left:
     isaacsim_command_topic: /joint_command
     joint_states_topic:  /joint_states
     set_gripper_service: /wmx/left_arm/set_gripper
+    gripper_position_topic: /sim_bridge_left/gripper_position
     action_name: /left_arm_controller/follow_joint_trajectory
     servo_command_topic: /left_arm_controller/joint_trajectory
     servo_reset_topic: /servo_node_left/delta_joint_cmds
@@ -49,6 +51,7 @@ sim_bridge_right:
     isaacsim_command_topic: /joint_command
     joint_states_topic:  /joint_states
     set_gripper_service: /wmx/right_arm/set_gripper
+    gripper_position_topic: /sim_bridge_right/gripper_position
     action_name: /right_arm_controller/follow_joint_trajectory
     servo_command_topic: /right_arm_controller/joint_trajectory
     servo_reset_topic: /servo_node_right/delta_joint_cmds

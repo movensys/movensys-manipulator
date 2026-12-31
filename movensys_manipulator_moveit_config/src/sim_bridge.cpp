@@ -4,8 +4,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -18,6 +21,7 @@
 #include "control_msgs/msg/joint_jog.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
 #include "std_msgs/msg/bool.hpp"
+#include "std_msgs/msg/float64.hpp"
 #include "std_msgs/msg/float64_multi_array.hpp"
 #include "std_srvs/srv/set_bool.hpp"
 #include "trajectory_msgs/msg/joint_trajectory.hpp"
@@ -55,6 +59,8 @@ private:
   void setGripper(
     const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
     std::shared_ptr<std_srvs::srv::SetBool::Response> response);
+  void cbGripperPosition(const std_msgs::msg::Float64::SharedPtr msg);
+  std::vector<double> armPositionsToHold();
 
   rclcpp_action::GoalResponse handle_goal(
     const rclcpp_action::GoalUUID &,
@@ -66,7 +72,8 @@ private:
   std::vector<std::string> joint_names_;
   std::vector<std::string> gripper_joint_names_;
 
-  double gripper_state_ = 0.0;
+  // Written by the gripper callbacks and read by the thread that runs a trajectory.
+  std::atomic<double> gripper_state_{0.0};
   double gripper_open_ = 0.0;
   double gripper_close_ = 0.0;
   sensor_msgs::msg::JointState last_joint_state_;
@@ -75,6 +82,13 @@ private:
   rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr pub_gazebo_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr sub_joint_state_;
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr set_gripper_srv_;
+  rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr sub_gripper_position_;
+
+  // The arm positions that were commanded last and when Servo last sent some, for a gripper
+  // that moves while the arm rests.
+  std::mutex last_arm_command_mutex_;
+  std::vector<double> last_arm_command_;
+  std::atomic<int64_t> last_servo_command_ns_{0};
   rclcpp::Subscription<trajectory_msgs::msg::JointTrajectory>::SharedPtr sub_servo_;
   rclcpp_action::Server<FollowJT>::SharedPtr action_server_;
 
@@ -105,6 +119,9 @@ SimBridge::SimBridge()
   // its own, so that a plan for one arm leaves the teleoperation of the other alone.
   this->declare_parameter("servo_reset_topic", "/servo_node/delta_joint_cmds");
   this->declare_parameter("execution_active_topic", "/moveit2_trajectory/execution_active");
+  // Where the gripper is told how far to close: std_msgs/Float64, 0 is open, 1 is closed and
+  // anything between is in proportion. Empty leaves the gripper to the service alone.
+  this->declare_parameter("gripper_position_topic", "");
 
   joint_names_ = this->get_parameter("joint_names").as_string_array();
   gripper_joint_names_ = this->get_parameter("gripper_joint_names").as_string_array();
@@ -118,6 +135,7 @@ SimBridge::SimBridge()
   const auto servo_command_topic = this->get_parameter("servo_command_topic").as_string();
   const auto servo_reset_topic = this->get_parameter("servo_reset_topic").as_string();
   const auto execution_active_topic = this->get_parameter("execution_active_topic").as_string();
+  const auto gripper_position_topic = this->get_parameter("gripper_position_topic").as_string();
 
   gripper_state_ = gripper_open_;
 
@@ -135,6 +153,12 @@ SimBridge::SimBridge()
     std::bind(
       &SimBridge::setGripper, this,
       std::placeholders::_1, std::placeholders::_2));
+
+  if (!gripper_position_topic.empty()) {
+    sub_gripper_position_ = this->create_subscription<std_msgs::msg::Float64>(
+      gripper_position_topic, 10,
+      std::bind(&SimBridge::cbGripperPosition, this, std::placeholders::_1));
+  }
 
   action_server_ = rclcpp_action::create_server<FollowJT>(
     this,
@@ -208,7 +232,12 @@ void SimBridge::publishJointCommand(
   std::vector<double> velocities(n_arm, 0.0);
   std::copy_n(arm_velocities.begin(), std::min(arm_velocities.size(), n_arm), velocities.begin());
 
-  positions.resize(n_total, gripper_state_);
+  {
+    std::lock_guard<std::mutex> lock(last_arm_command_mutex_);
+    last_arm_command_ = positions;
+  }
+
+  positions.resize(n_total, gripper_state_.load());
   velocities.resize(n_total, 0.0);
 
   sensor_msgs::msg::JointState joint_command;
@@ -232,6 +261,7 @@ void SimBridge::cbServoCommand(const trajectory_msgs::msg::JointTrajectory::Shar
     return;
   }
   const auto & pt = msg->points.back();
+  last_servo_command_ns_ = std::chrono::steady_clock::now().time_since_epoch().count();
   publishJointCommand(pt.positions, pt.velocities);
 }
 
@@ -262,6 +292,45 @@ void SimBridge::setGripper(
   publishJointCommand(positions, std::vector<double>(positions.size(), 0.0));
 
   RCLCPP_INFO(this->get_logger(), "Gripper: %s", request->data ? "close" : "open");
+}
+
+// The arm positions to send along with a gripper command while the arm rests: the ones that
+// were commanded last, so that the arm is not told to stay where gravity has let it sink. If
+// the arm is somewhere else, as after the simulation was reset, it stays where it is.
+std::vector<double> SimBridge::armPositionsToHold()
+{
+  constexpr double kSameSpot = 0.05;  // rad
+  const auto current = currentArmPositions();
+  std::lock_guard<std::mutex> lock(last_arm_command_mutex_);
+  if (last_arm_command_.size() != current.size()) {
+    return current;
+  }
+  for (size_t i = 0; i < current.size(); ++i) {
+    if (std::abs(last_arm_command_[i] - current[i]) > kSameSpot) {
+      return current;
+    }
+  }
+  return last_arm_command_;
+}
+
+void SimBridge::cbGripperPosition(const std_msgs::msg::Float64::SharedPtr msg)
+{
+  if (!std::isfinite(msg->data)) {
+    return;
+  }
+  const double closed = std::clamp(msg->data, 0.0, 1.0);
+  gripper_state_ = gripper_open_ + closed * (gripper_close_ - gripper_open_);
+
+  // A trajectory and a stream of Servo commands carry the gripper with their next arm
+  // command, which comes within tens of milliseconds. A command from here would only get
+  // in their way.
+  constexpr int64_t kServoStreams = 200'000'000;  // ns
+  const int64_t now = std::chrono::steady_clock::now().time_since_epoch().count();
+  if (in_execution_.load() || now - last_servo_command_ns_.load() < kServoStreams) {
+    return;
+  }
+  const auto positions = armPositionsToHold();
+  publishJointCommand(positions, std::vector<double>(positions.size(), 0.0));
 }
 
 rclcpp_action::GoalResponse SimBridge::handle_goal(

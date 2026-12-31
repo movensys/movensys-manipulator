@@ -19,8 +19,9 @@
 //   <pose_target_topic>   geometry_msgs/PoseStamped  target EEF pose
 //   <switch_service>      moveit_msgs/srv/ServoCommandType (POSE=2)
 //   ~/active_mode         std_msgs/String            DOF mode (latched)
-// Output (to sim_bridge, only if <gripper_service> is set):
-//   <gripper_service>     std_srvs/srv/SetBool       true closes the gripper
+// Output (to sim_bridge, only if the parameter is set):
+//   <gripper_service>         std_srvs/srv/SetBool   true closes the gripper
+//   <gripper_position_topic>  std_msgs/Float64       0 open ... 1 closed
 //
 // Clutch model (deadman): motion only while the grip is held. On the press edge
 // we latch the controller pose (c0,qc0) and the current EEF pose (r0,qr0, from
@@ -77,6 +78,9 @@
 // depend on the clutch, so the operator can grasp without moving the arm. Only
 // a *change* of the trigger calls the service: starting the node never moves a
 // gripper, and a controller that drops out leaves it as it is.
+// With `gripper_position_topic` set, the gripper follows the trigger in
+// proportion instead and the service is not called: the trigger between
+// `gripper_trigger_open` and `gripper_trigger_closed` is published as 0 to 1.
 
 #include <tf2/LinearMath/Matrix3x3.h>
 #include <tf2/LinearMath/Quaternion.h>
@@ -101,6 +105,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/joy.hpp>
 #include <std_msgs/msg/bool.hpp>
+#include <std_msgs/msg/float64.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <std_srvs/srv/set_bool.hpp>
 
@@ -301,6 +306,21 @@ public:
             gripper_open_threshold_ = gripper_close_threshold_;
         }
 
+        // Proportional gripper: the trigger travel between the two values is
+        // sent as 0 (open) to 1 (closed). The ends are held back a little so
+        // that a trigger at rest is fully open and one pulled home fully closed.
+        gripper_position_topic_ = declare<std::string>("gripper_position_topic", "");
+        gripper_trigger_open_   = declare<double>("gripper_trigger_open", 0.05);
+        gripper_trigger_closed_ = declare<double>("gripper_trigger_closed", 0.95);
+        if (gripper_trigger_closed_ <= gripper_trigger_open_) {
+            RCLCPP_WARN(node_->get_logger(),
+                        "gripper_trigger_closed %.2f is not above gripper_trigger_open %.2f; "
+                        "using 0.05 and 0.95.",
+                        gripper_trigger_closed_, gripper_trigger_open_);
+            gripper_trigger_open_ = 0.05;
+            gripper_trigger_closed_ = 0.95;
+        }
+
         if (!updateFrameTransform(axis_map_spec_, align_rpy_deg_, rot_map_spec_, rot_rpy_deg_)) {
             RCLCPP_ERROR(node_->get_logger(),
                          "Falling back to an identity operator->robot frame transform.");
@@ -313,7 +333,10 @@ public:
         mode_pub_ = node_->create_publisher<std_msgs::msg::String>(
             "~/active_mode", rclcpp::QoS(1).transient_local());
         switch_client_ = node_->create_client<moveit_msgs::srv::ServoCommandType>(switch_service_);
-        if (!gripper_service_.empty()) {
+        if (!gripper_position_topic_.empty()) {
+            gripper_position_pub_ = node_->create_publisher<std_msgs::msg::Float64>(
+                gripper_position_topic_, 10);
+        } else if (!gripper_service_.empty()) {
             gripper_client_ = node_->create_client<std_srvs::srv::SetBool>(gripper_service_);
         }
 
@@ -363,6 +386,7 @@ public:
                     quest_pose_topic_.c_str(), enable_topic_.c_str(), pose_target_topic_.c_str(),
                     base_frame_.c_str(), eef_frame_.c_str(), position_scale_,
                     pose_timeout_s_.load(),
+                    !gripper_position_topic_.empty() ? gripper_position_topic_.c_str() :
                     gripper_service_.empty() ? "off" : gripper_service_.c_str());
     }
 
@@ -814,6 +838,40 @@ private:
         }
 
         updateGripper(*msg);
+        updateGripperPosition(*msg);
+    }
+
+    // --- proportional gripper ---------------------------------------------
+    // Publishes how far the trigger is pulled, whenever that has changed by
+    // more than the noise of a finger at rest. The first message only records
+    // the trigger, so starting the node moves no gripper, and a controller that
+    // drops out leaves the gripper where it is.
+    void updateGripperPosition(const sensor_msgs::msg::Joy& msg) {
+        if (!gripper_position_pub_ || gripper_axis_index_ < 0 ||
+            static_cast<size_t>(gripper_axis_index_) >= msg.axes.size()) {
+            return;
+        }
+        const double value = msg.axes[gripper_axis_index_];
+        if (!std::isfinite(value)) {
+            return;
+        }
+        const double closed = std::clamp(
+            (value - gripper_trigger_open_) / (gripper_trigger_closed_ - gripper_trigger_open_),
+            0.0, 1.0);
+        if (!grip_position_sent_.has_value()) {
+            grip_position_sent_ = closed;
+            return;
+        }
+        // The two ends are always sent, so the gripper opens and closes fully.
+        const bool at_end = closed == 0.0 || closed == 1.0;
+        if (closed == *grip_position_sent_ ||
+            (!at_end && std::abs(closed - *grip_position_sent_) < kGripperPositionStep)) {
+            return;
+        }
+        std_msgs::msg::Float64 out;
+        out.data = closed;
+        gripper_position_pub_->publish(out);
+        grip_position_sent_ = closed;
     }
 
     // --- gripper ----------------------------------------------------------
@@ -1188,6 +1246,13 @@ private:
     bool grip_pending_{false};
     int64_t grip_request_id_{0};
     std::chrono::steady_clock::time_point grip_called_at_;
+
+    // Proportional gripper. Only touched from the Joy callback.
+    static constexpr double kGripperPositionStep = 0.01;
+    std::string gripper_position_topic_;
+    double gripper_trigger_open_{0.05}, gripper_trigger_closed_{0.95};
+    rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr gripper_position_pub_;
+    std::optional<double> grip_position_sent_;  // unset until the first Joy message
 
     rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr target_pub_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr mode_pub_;
